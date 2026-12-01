@@ -733,5 +733,28 @@
       }
     ],
     "aktif_kredi": "yok"
+  },
+  {
+    "musteri_no": "M0031",
+    "ad_soyad": "Kerem Kurmaca",
+    "tckn": "99999000031",
+    "telefon": "0500 000 0031",
+    "eposta": "kerem.kurmaca31@ornek.test",
+    "segment": "bireysel",
+    "maas_musterisi": false,
+    "musteri_olma_tarihi": "2022-08-23",
+    "iban": "TR00 9999 9000 0000 0000 0000 31",
+    "kartlar": [
+      {
+        "kart_no": "9999 0000 0000 0031",
+        "kart_adi": "Örnek Classic Kredi Kartı",
+        "kart_tipi": "kredi",
+        "limit": 50000,
+        "son_kullanma": "2029-11",
+        "durum": "aktif",
+        "bloke_nedeni": null
+      }
+    ],
+    "aktif_kredi": "yok"
   }
 ]

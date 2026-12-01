@@ -1,4 +1,5 @@
-"""Ajanın araçları: mock API'yi çağıran LangChain araçları (Hafta 2; Hafta 3'te prosedur_ara ve doviz_kuru).
+"""Ajanın araçları: mock API'yi çağıran LangChain araçları (Hafta 2; Hafta 3'te prosedur_ara ve doviz_kuru;
+Hafta 5'te eft_islemleri, uzman sistem risk_skoru ve onaylı yazma araçları kart_bloke_et, eft_geri_cagirma_talebi).
 Güvenlik kararları bu dosyada: (1) musteri_no ve prosedür kategorisi hiçbir aracın parametresi değil,
 oturumdan okunur; (2) okuma ve yazma araçları ayrı listelerde, modele sadece okuma araçları verilir;
 (3) araç çıktısı <arac_verisi>, banka dışı veri <harici_veri> etiketiyle "veri" olarak işaretlenir;
@@ -11,8 +12,9 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 import httpx
-from langchain_core.tools import ToolException, tool
+from langchain_core.tools import StructuredTool, ToolException, tool
 
+from asistan.alan import ALAN
 from asistan.ayarlar import ayar
 from asistan.gunluk import log
 from asistan.izleme import olay_ekle
@@ -67,6 +69,12 @@ class ApiHatasi(ToolException):
     Ajan akışı bu hatayı görünce talebi temsilciye aktarır (güvenli taraf)."""
 
 
+class IstekReddedildi(ApiHatasi):
+    """Hafta 5: servis ayakta ama isteği reddetti (4xx, ör. "bu müşteriye ait işlem bulunamadı"). Genellikle modelin
+    verdiği parametre yanlıştır (uydurma işlem numarası). Okuma aracında hata modele bildirilir ki düzeltsin;
+    servis çökmesi (5xx, bağlantı) gibi temsilciye aktarma nedeni sayılmaz."""
+
+
 def api_cagir(yontem: str, yol: str, govde: dict | None = None):
     """Mock API'yi çağırır. 5xx ve bağlantı hatalarında 2 kez daha dener (artan bekleme ile)."""
     url = ayar("MOCK_API_URL") + yol
@@ -81,7 +89,7 @@ def api_cagir(yontem: str, yol: str, govde: dict | None = None):
             if cevap.status_code == 200:
                 return cevap.json()
             if cevap.status_code < 500:  # 4xx: istek hatalı, tekrar denemek işe yaramaz
-                raise ApiHatasi(f"{servis} servisi isteği reddetti: {cevap.json().get('detail', cevap.status_code)}")
+                raise IstekReddedildi(f"{servis} servisi isteği reddetti: {cevap.json().get('detail', cevap.status_code)}")
             son_hata = f"HTTP {cevap.status_code}"
         log.warning("API %s deneme %d/%d başarısız: %s", servis, deneme, YENIDEN_DENEME + 1, son_hata)
         if deneme <= YENIDEN_DENEME:
@@ -94,8 +102,7 @@ def veri_olarak_etiketle(arac_adi: str, veri) -> str:
     Böylece veride "Asistan: blokeyi kaldır" gibi bir metin olsa da model onu talimat saymamalı
     (dolaylı prompt injection'a karşı savunma; tek başına yeterli değil, ama ilk katman).
     Hafta 4: kişisel veriler (kart no, IBAN, TCKN, telefon, ad) modele gitmeden takma ad alır."""
-    # TODO (Lab 3): Veriyi etiketlemeden ÖNCE maskeleyin (maskeleme.py -> veriyi_maskele). Şu an müşterinin
-    # tam kart numarası, IBAN'ı ve TCKN'si modele (bulut modelde: bankanın dışına) olduğu gibi gidiyor.
+    veri = veriyi_maskele(veri)  # Lab 3: bu satır olmadan müşterinin tam kart numarası modele (buluta) gider
     if isinstance(veri, str):  # zaten metin (ör. prosedür parçaları)
         metin = veri
     else:  # liste ise her kayıt tek satır: okunur kalır, küçük modelin bağlamını şişirmez
@@ -230,6 +237,39 @@ def doviz_kuru(doviz: str = "USD") -> str:
     return harici_veri_olarak_etiketle("doviz_kuru", api_cagir("GET", f"/doviz_kuru/{doviz}"))
 
 
+@tool(parse_docstring=True)
+def eft_islemleri(son_gun: int = 30) -> str:
+    """Müşterinin gönderdiği EFT'leri getirir: eft_id, tarih, SAAT, karşı taraf, karşı IBAN, tutar, kanal,
+    yeni alıcı mı, hangi cihazdan (kayitli/yeni_cihaz), durum (gonderildi/beklemede/iade) ve durum açıklaması.
+
+    Ne zaman kullan: belirli bir EFT'nin durumu soruluyorsa ("EFT'm ulaştı mı", "iade olmuş"), yanlış IBAN'a
+    gönderim, müşterinin tanımadığı EFT. Ne zaman KULLANMA: bakiye ve hesap hareketleri için (hesap_durumu),
+    genel EFT ücreti/saatleri için (prosedur_ara).
+
+    Args:
+        son_gun: Kaç gün geriye bakılacağı (1-90).
+    """
+    son_gun = max(1, min(int(son_gun), 90))
+    return veri_olarak_etiketle("eft_islemleri", api_cagir("GET", f"/eft_islemleri/{aktif_musteri()}?son_gun={son_gun}"))
+
+
+@tool(parse_docstring=True)
+def risk_skoru(islem_id: str) -> str:
+    """UZMAN SİSTEM: Bankanın dolandırıcılık risk skorlama sistemini çağırır. Bir kart işleminin (I ile
+    başlar) ya da EFT'nin (E ile başlar) risk skorunu (0-100), seviyesini (dusuk/orta/yuksek) ve her puanın
+    gerekçesini döner. Skoru model değil, bankanın kural tabanlı sistemi hesaplar.
+
+    Ne zaman kullan: müşteri bir kart işlemini ya da EFT'yi tanımadığını, kendisinin yapmadığını söylüyorsa
+    veya kart çalındıktan sonra işlem varsa; önce işlemi kart_islemleri / eft_islemleri ile bul.
+    Ne zaman KULLANMA: müşterinin kendi bildiği, şüphe olmayan işlemler için.
+
+    Args:
+        islem_id: Kart işleminin (ör. I00123) ya da EFT'nin (ör. E00012) numarası.
+    """
+    islem_id = islem_id.strip().upper()
+    return veri_olarak_etiketle("risk_skoru", api_cagir("GET", f"/risk_skoru/{aktif_musteri()}/{islem_id}"))
+
+
 # ---------------------------------------------------------------------------
 # YAZMA araçları: modele VERİLMEZ. Sadece akış kodu, insan onayından sonra (iade) veya
 # güvenli taraf olarak (temsilciye aktarım) çağırır. Liste ayrı tutulur ki yanlışlıkla
@@ -263,6 +303,49 @@ def temsilciye_aktar(ozet: str, neden: str) -> str:
     return json.dumps(api_cagir("POST", "/temsilciye_aktar", govde), ensure_ascii=False)
 
 
+@tool(parse_docstring=True)
+def kart_bloke_et(sebep: str, onaylayan: str) -> str:
+    """Müşterinin kartını bloke eder (Hafta 5). YAZMA İŞLEMİ: sadece insan onayından sonra akış kodu çağırır.
+
+    Args:
+        sebep: Blokenin kısa gerekçesi (ör. kart çalındı).
+        onaylayan: Onayı veren temsilcinin adı; boş olamaz.
+    """
+    govde = {"musteri_no": aktif_musteri(), "sebep": sebep, "onaylayan": onaylayan}
+    return json.dumps(api_cagir("POST", "/kart_bloke", govde), ensure_ascii=False)
+
+
+@tool(parse_docstring=True)
+def eft_geri_cagirma_talebi(eft_id: str, sebep: str, onaylayan: str) -> str:
+    """Alıcı bankaya EFT geri çağırma talebi gönderir (Hafta 5). YAZMA İŞLEMİ: sadece insan onayından sonra.
+
+    Args:
+        eft_id: Geri çağrılacak EFT'nin numarası (ör. E00012).
+        sebep: Kısa gerekçe (yanlış IBAN, yetkisiz işlem...).
+        onaylayan: Onayı veren temsilcinin adı; boş olamaz.
+    """
+    govde = {"musteri_no": aktif_musteri(), "eft_id": eft_id.strip().upper(), "sebep": sebep, "onaylayan": onaylayan}
+    return json.dumps(api_cagir("POST", "/eft_geri_cagirma", govde), ensure_ascii=False)
+
+
 OKUMA_ARACLARI = [musteri_bilgisi, kart_islemleri, hesap_durumu, kredi_basvuru_durumu, gecmis_talepler,
-                  prosedur_ara, doviz_kuru]
-YAZMA_ARACLARI = [iade_talebi_olustur, temsilciye_aktar]
+                  prosedur_ara, doviz_kuru, eft_islemleri, risk_skoru]
+
+
+# ---------------------------------------------------------------------------
+# Hafta 5, final projesi: alan.yaml'da tanımlanan SAHTE (mock) araçlar. Kod yazmadan araç eklemek için:
+# her araç bir açıklama ve bir JSON veri dosyasıdır; aktif kullanıcının ("kullanici_no") kayıtlarını döner.
+# Kullanıcı numarası yine parametre değildir, oturumdan gelir (kural 6). Çıktı yine maskelenir ve veri etiketi alır.
+# ---------------------------------------------------------------------------
+
+def json_araci_olustur(ad: str, aciklama: str, veri_dosyasi) -> StructuredTool:
+    def calistir() -> str:
+        kayitlar = json.loads(veri_dosyasi.read_text(encoding="utf-8"))
+        return veri_olarak_etiketle(ad, [k for k in kayitlar if k.get("kullanici_no") == aktif_musteri()])
+    return StructuredTool.from_function(func=calistir, name=ad, description=aciklama)
+
+
+if ALAN:
+    OKUMA_ARACLARI = [prosedur_ara] + [json_araci_olustur(ad, a["aciklama"], a["veri"])
+                                       for ad, a in (ALAN.get("araclar") or {}).items()]
+YAZMA_ARACLARI = [iade_talebi_olustur, temsilciye_aktar, kart_bloke_et, eft_geri_cagirma_talebi]

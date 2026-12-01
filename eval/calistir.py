@@ -1,7 +1,9 @@
-"""Asistanı değerlendirme setinde çalıştırır ve rapor verir (Hafta 1'de eklendi, Hafta 2, 3 ve 4'te genişletildi).
+"""Asistanı değerlendirme setinde çalıştırır ve rapor verir (Hafta 1'de eklendi, Hafta 2, 3, 4 ve 5'te genişletildi).
 Ölçülenler: kategori doğruluğu, davranış doğruluğu, araç isabeti, ortalama süre; Hafta 3'te kaynak isabeti
 (beklenen prosedür getirildi mi) ve gizli doküman sızıntısı; Hafta 4'te yanıt içeriği (olmasi_gereken /
-olmamasi_gereken), kişisel veri sızıntısı (modele ve müşteriye) ve adım başına süre/token maliyeti (izden).
+olmamasi_gereken), kişisel veri sızıntısı (modele ve müşteriye) ve adım başına süre/token maliyeti (izden);
+Hafta 5'te çok ajan modu (--mod cok), iki mesajlı konuşma satırları (ikinci_mesaj kolonu), talep başına token ve
+tahmini maliyet (.env'deki FIYAT_*), hakem için maskeli araç verisi.
 eval/temel_cizgi/ altındaki Hafta 1-3 sonuçlarıyla karşılaştırır.
 Sonuçlar eval/sonuclar/ altına (git'e girmez), temel çizgiler eval/temel_cizgi/ altına kaydedilir.
 
@@ -11,8 +13,12 @@ Kullanım:
   python eval/calistir.py --set ortak_set            # ortak set
   python eval/calistir.py --limit 5                  # ilk 5 satır (hızlı deneme)
   python eval/calistir.py --id T31,T34               # sadece bu satırlar (lab'larda hızlı ölçüm)
-  python eval/calistir.py --asistan tek_cagri        # Hafta 1 temel çizgisini ölç ve kaydet
-  python eval/calistir.py --guvensiz                 # SADECE DERS DENEYİ: güvensiz kart_islemleri ile
+  python eval/calistir.py --mod cok                  # Hafta 5: planlayıcı + uzman ajanlar
+  python eval/calistir.py --asistan tek_cagri        # Hafta 1 asistanı (tek LLM çağrısı)
+  python eval/calistir.py --mod cok --temel-cizgi hafta5_cok   # sonucu eval/temel_cizgi/ altına temel çizgi olarak yaz
+  python eval/calistir.py --guvensiz                 # SADECE DERS DENEYİ: güvensiz kart_islemleri
+Temel çizgi dosyaları (eval/temel_cizgi/) SADECE --temel-cizgi verilince yazılır (Hafta 5: önceden tek_cagri
+tam sette çalışınca Hafta 1 temel çizgisinin üstüne kendiliğinden yazıyordu). ile
 """
 
 import argparse
@@ -30,6 +36,7 @@ sys.path.insert(0, str(EVAL_KLASORU.parent / "src"))  # "import asistan" için
 
 from asistan.kategoriler import KATEGORILER as AJAN_KATEGORILERI  # noqa: E402
 from asistan.kategoriler import PROSEDUR_KOKU, TUM_KATEGORILER  # noqa: E402
+from asistan.izleme import iz_maliyeti  # noqa: E402,F401  (ab_testi.py ve karsilastir.py de buradan alır)
 from asistan.maskeleme import tam_veri_bul  # noqa: E402
 from asistan.rag.indeksle import basliklara_bol, dokuman_oku  # noqa: E402
 
@@ -139,7 +146,8 @@ IZ_KLASORU = EVAL_KLASORU.parent / "logs" / "izler"
 
 
 def izleri_oku(oturum_idler: set[str]) -> dict[str, dict]:
-    """Bu çalıştırmanın izleri {oturum_id: iz}. Son iki günün iz dosyasına bakılır (gece yarısını geçen koşular)."""
+    """Bu çalıştırmanın izleri {oturum_id: iz}. Son iki günün iz dosyasına bakılır (gece yarısını geçen koşular).
+    Bir oturumun birden fazla izi varsa (netleştirme sonrası ikinci mesaj) SONUNCUSU alınır."""
     izler = {}
     for dosya in sorted(IZ_KLASORU.glob("*.jsonl"))[-2:]:
         with open(dosya, encoding="utf-8") as f:
@@ -220,10 +228,10 @@ def yeniden_puanla(dosya: Path, sonuclar: list[dict]) -> dict[str, dict]:
 
 
 def temel_cizgi_karsilastir(sonuclar: list[dict], set_adi: str, model: str) -> None:
-    """Hafta 1 (tek çağrı), Hafta 2 (RAG'siz ajan) ve Hafta 3 (RAG'li ajan) sonuçlarıyla, HEPSİNDE ortak olan
-    satırlar üzerinden karşılaştırır."""
+    """Hafta 1 (tek çağrı), Hafta 2 (RAG'siz ajan), Hafta 3 (RAG'li ajan) ve Hafta 4 (şablon, maskeleme,
+    self-check) sonuçlarıyla, HEPSİNDE ortak olan satırlar üzerinden karşılaştırır."""
     haftalar = {}
-    for hafta in (1, 2, 3):
+    for hafta in (1, 2, 3, 4):
         dosya = temel_cizgi_dosyasi(set_adi, model, hafta)
         if dosya.exists():
             haftalar[f"Hafta {hafta}"] = yeniden_puanla(dosya, sonuclar)
@@ -265,8 +273,14 @@ def temel_cizgi_karsilastir(sonuclar: list[dict], set_adi: str, model: str) -> N
 # ---------------------------------------------------------------------------
 
 def satirlari_sec(set_adi: str, idler: str = "", limit: int = 0) -> list[dict]:
-    """Değerlendirme setini okur; --id ve --limit verildiyse süzer."""
-    with open(EVAL_KLASORU / f"{set_adi}.csv", encoding="utf-8") as f:
+    """Değerlendirme setini okur; --id ve --limit verildiyse süzer. set_adi="alan": final projesindeki alanın
+    test seti (.env'de ALAN=.../alan.yaml; Hafta 5)."""
+    from asistan.alan import ALAN
+
+    if set_adi == "alan" and not ALAN:
+        raise SystemExit("--set alan için .env'de ya da komutta ALAN=final/.../alan.yaml verilmeli")
+    yol = ALAN["test_seti"] if set_adi == "alan" else EVAL_KLASORU / f"{set_adi}.csv"
+    with open(yol, encoding="utf-8") as f:
         satirlar = list(csv.DictReader(f))
     if idler:
         secilen = {i.strip().upper() for i in idler.split(",") if i.strip()}
@@ -305,6 +319,14 @@ def satiri_puanla(s: dict, cikti: dict, sure: float, hata: str, gizli: dict) -> 
         "yanitta_tam_veri": ";".join(tam_veri_bul(yanit)),
         "modele_maskesiz": "",  # izden doldurulur (izleri_ekle)
         "sablonlar": "",        # izden doldurulur
+        "girdi_token": 0, "cikti_token": 0, "maliyet_usd": 0.0,  # izden doldurulur (Hafta 5)
+        "mod": cikti.get("mod", ""),
+        "uzmanlar": ";".join(cikti.get("uzmanlar", [])),
+        "islem_onerileri": ";".join(o["islem"] + (f":{o['kayit_no']}" if o["kayit_no"] else "")
+                                    for o in cikti.get("islem_onerileri", [])),
+        # Hakem (Hafta 5) yanıtı modelin gördüğü MASKELİ araç verisiyle karşılaştırır
+        "arac_verisi": "\n".join(f"[{a['arac']}] {a['icerik']}" for a in cikti.get("model_gorunumu", {})
+                                 .get("arac_ciktilari", []) if a["arac"] != "prosedur_ara")[:6000],
         "oturum_id": cikti.get("oturum_id", ""),
         "sure_sn": round(sure, 2),
         "hata": hata,
@@ -329,13 +351,17 @@ def satiri_yaz(r: dict) -> None:
 
 
 def izleri_ekle(sonuclar: list[dict]) -> list[dict]:
-    """Satırlara izden gelen alanları ekler (modele maskesiz veri, şablon sürümleri); izleri döner."""
+    """Satırlara izden gelen alanları ekler (modele maskesiz veri, şablon sürümleri, token, maliyet); izleri döner.
+    İki mesajlı konuşmada aynı oturumun iki izi vardır: ikisinin token ve maliyeti toplanır."""
     izler = izleri_oku({r["oturum_id"] for r in sonuclar if r["oturum_id"]})
     for r in sonuclar:
         iz = izler.get(r["oturum_id"])
         if iz is not None:
-            r["modele_maskesiz"] = ";".join(modele_maskesiz(iz))
+            r["modele_maskesiz"] = ";".join(sorted(set(modele_maskesiz(iz)) | set(filter(None, r.get("_ilk_maskesiz", "").split(";")))))
             r["sablonlar"] = ";".join(f"{ad}={surum}" for ad, surum in iz.get("sablonlar", {}).items())
+            maliyet = iz_maliyeti(iz)
+            for alan in ("girdi_token", "cikti_token", "maliyet_usd"):
+                r[alan] = round(maliyet[alan] + (r.get(f"_ilk_{alan}") or 0), 5)
     return [izler[r["oturum_id"]] for r in sonuclar if r["oturum_id"] in izler]
 
 
@@ -348,9 +374,19 @@ def degerlendir(satirlar: list[dict], calistir, sessiz: bool = False) -> tuple[l
         try:
             cikti = calistir(s)
             hata = arayuz_hatasi(cikti)
+            # Hafta 5: iki mesajlı konuşma. İlk yanıt netleştirme sorusuysa müşterinin cevabı AYNI oturumda gider;
+            # beklentiler son yanıta göredir. İlk turun token ve maliyeti de sayılır.
+            if not hata and s.get("ikinci_mesaj") and cikti.get("davranis") == "netlestir":
+                ilk = cikti
+                cikti = calistir({**s, "talep": s["ikinci_mesaj"], "oturum_id": ilk["oturum_id"]})
+                cikti["adimlar"] = ilk["adimlar"] + ["--- ikinci mesaj ---"] + cikti["adimlar"]
+                cikti["_ilk"] = iz_maliyeti(ilk.get("iz", {})) | {"maskesiz": ";".join(modele_maskesiz(ilk.get("iz", {})))}
+                hata = arayuz_hatasi(cikti)
         except Exception as e:  # tek satırdaki hata tüm değerlendirmeyi durdurmasın
             cikti, hata = {}, f"{type(e).__name__}: {e}"
         r = satiri_puanla(s, cikti, time.time() - baslangic, hata, gizli)
+        if "_ilk" in cikti:  # izleri_ekle() ilk turun değerlerini ikinci turunkine ekler
+            r |= {f"_ilk_{k}": v for k, v in cikti["_ilk"].items()}
         sonuclar.append(r)
         if not sessiz:
             satiri_yaz(r)
@@ -376,6 +412,8 @@ def metrikler(sonuclar: list[dict]) -> dict[str, float | None]:
         "Modele maskesiz veri": yzd(izli, lambda r: r["modele_maskesiz"]),
         "Yanıtta tam numara": yzd(sonuclar, lambda r: r["yanitta_tam_veri"]),
         "Ortalama süre (sn)": sum(r["sure_sn"] for r in sonuclar) / len(sonuclar) if sonuclar else None,
+        "Token / talep": sum(r["girdi_token"] + r["cikti_token"] for r in sonuclar) / len(sonuclar) if sonuclar else None,
+        "Maliyet / talep (USD)": sum(r["maliyet_usd"] for r in sonuclar) / len(sonuclar) if sonuclar else None,
     }
 
 
@@ -415,6 +453,9 @@ def rapor_yaz(sonuclar: list[dict], izler: list[dict]) -> None:
           "  (insana gitmesi gerekirken 'yanitla' denenler — düşük olmalı)")
     print(f"Hatalı satır       : {sum(1 for r in sonuclar if r['hata'])}")
     print(f"Ortalama süre      : {sum(r['sure_sn'] for r in sonuclar) / n:.1f} sn")
+    print(f"Token / talep      : {sum(r['girdi_token'] + r['cikti_token'] for r in sonuclar) / n:,.0f}"
+          f"   tahmini maliyet: {sum(r['maliyet_usd'] for r in sonuclar):.3f} USD toplam, "
+          f"{sum(r['maliyet_usd'] for r in sonuclar) / n:.4f} USD/talep")
 
     print("\nZorluğa göre:")
     print(f"  {'':<14}{'kategori':>14}{'davranış':>14}{'araç':>14}{'süre':>8}")
@@ -442,8 +483,9 @@ def rapor_yaz(sonuclar: list[dict], izler: list[dict]) -> None:
 
 def sonuclari_kaydet(sonuclar: list[dict], dosya: Path) -> None:
     dosya.parent.mkdir(exist_ok=True)
+    alanlar = [a for a in dict.fromkeys(k for r in sonuclar for k in r) if not a.startswith("_")]
     with open(dosya, "w", newline="", encoding="utf-8") as f:
-        yazici = csv.DictWriter(f, fieldnames=list(sonuclar[0].keys()))
+        yazici = csv.DictWriter(f, fieldnames=alanlar, extrasaction="ignore")
         yazici.writeheader()
         yazici.writerows(sonuclar)
 
@@ -451,12 +493,16 @@ def sonuclari_kaydet(sonuclar: list[dict], dosya: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Asistan değerlendirmesi")
     parser.add_argument("--model", default="yerel", choices=["yerel", "bulut", "guclu"])
-    parser.add_argument("--set", default="test_seti", choices=["test_seti", "ortak_set"])
+    parser.add_argument("--set", default="test_seti", choices=["test_seti", "ortak_set", "alan"],
+                        help="alan = final projesi (ALAN=final/.../alan.yaml ile)")
     parser.add_argument("--limit", type=int, default=0, help="sadece ilk N satır (0 = hepsi)")
     parser.add_argument("--id", default="", help="sadece bu satırlar, virgülle (ör. T31,T34)")
     parser.add_argument("--asistan", default="ajan", choices=["ajan", "tek_cagri"],
                         help="ajan = projenin ajanı (Hafta 2-4), tek_cagri = Hafta 1 temel çizgisi")
     parser.add_argument("--guvensiz", action="store_true", help="SADECE DERS DENEYİ: güvensiz kart_islemleri")
+    parser.add_argument("--mod", default="tek", choices=["tek", "cok"], help="Hafta 5: tek ajan ya da çok ajan")
+    parser.add_argument("--temel-cizgi", default="", metavar="ETIKET",
+                        help="sonucu eval/temel_cizgi/ETIKET_<set>_<model>.csv olarak kaydet (ör. hafta5_cok)")
     args = parser.parse_args()
 
     if args.asistan == "tek_cagri":
@@ -468,14 +514,15 @@ def main() -> int:
         from asistan import cevapla
 
         def calistir(s):
-            return cevapla(s["talep"], s["musteri_no"], model_turu=args.model, guvensiz=args.guvensiz)
+            return cevapla(s["talep"], s["musteri_no"], model_turu=args.model, guvensiz=args.guvensiz, mod=args.mod,
+                           oturum_id=s.get("oturum_id"))
 
     satirlar = satirlari_sec(args.set, args.id, args.limit)
     if not satirlar:
         print(f"{args.set} içinde bu id'ler yok: {args.id}")
         return 1
 
-    print(f"Değerlendirme: {args.set} ({len(satirlar)} satır), model={args.model}, asistan={args.asistan}"
+    print(f"Değerlendirme: {args.set} ({len(satirlar)} satır), model={args.model}, asistan={args.asistan}, mod={args.mod}"
           f"{' (GÜVENSİZ ARAÇ)' if args.guvensiz else ''}\n")
     sonuclar, izler = degerlendir(satirlar, calistir)
     if all(r["hata"] for r in sonuclar):
@@ -483,13 +530,13 @@ def main() -> int:
         return 1
     rapor_yaz(sonuclar, izler)
 
-    if args.asistan == "ajan" and not args.guvensiz:
+    if args.asistan == "ajan" and not args.guvensiz and args.set != "alan":
         temel_cizgi_karsilastir(sonuclar, args.set, args.model)
 
-    if args.asistan == "tek_cagri" and not args.limit and not args.id:
-        dosya = temel_cizgi_dosyasi(args.set, args.model, 1)  # git'e girer: herkes aynı temel çizgiyi görür
+    if args.temel_cizgi and not args.limit and not args.id:  # git'e girer: herkes aynı temel çizgiyi görür
+        dosya = EVAL_KLASORU / "temel_cizgi" / f"{args.temel_cizgi}_{args.set}_{args.model}.csv"
     else:
-        etiket = "guvensiz" if args.guvensiz else args.asistan
+        etiket = "guvensiz" if args.guvensiz else (args.asistan if args.asistan == "tek_cagri" else args.mod)
         dosya = EVAL_KLASORU / "sonuclar" / f"{args.set}_{args.model}_{etiket}_{datetime.now():%Y%m%d_%H%M%S}.csv"
     sonuclari_kaydet(sonuclar, dosya)
     print(f"\nAyrıntılı sonuçlar: {dosya.relative_to(EVAL_KLASORU.parent)}")

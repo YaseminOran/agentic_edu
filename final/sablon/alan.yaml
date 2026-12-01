@@ -1,0 +1,29 @@
+# Alan tanımı ŞABLONU (Hafta 5, Lab 3). Bu klasörü kopyalayın:  cp -r final/sablon final/benim_alanim
+# Sonra <...> ile işaretli yerleri doldurun. Örnek: final/ornek_it_destek/alan.yaml
+# Bütün yollar bu dosyanın bulunduğu klasöre göredir. GERÇEK VERİ KULLANMAYIN: her şey sentetik.
+
+ad: <kisa_ad>                        # ör. it_destek (ASCII, boşluksuz)
+kurum: <Kurum Adı>                   # ör. Örnek Holding
+kurum_in: <Kurum Adı'nın>            # ör. Örnek Holding'in  (istemde: "Sen Örnek Holding'in talep asistanısın")
+kurallar: kurallar.md                # karar kuralları + hazır cümleler (temsilci, netlestir, reddet, kapsam_disi)
+uslup: uslup.md                      # üslup rehberi; "### Yasak ifadeler" listesini self-check arar
+prosedur_klasoru: prosedurler        # her alt klasör bir kategori; klasör adı = kategori adı
+test_seti: test_seti.csv             # en az 3 satır (eval/test_seti.csv ile aynı kolonlar)
+
+kategoriler:                         # ajana / uzmana giden kategoriler (en az 1, en fazla 4 önerilir)
+  kategori_1:
+    aciklama: "<Bu kategoriye hangi talepler girer? Sınırı net yazın: sınıflandırıcı bu metne bakar.>"
+    araclar: [arac_1, prosedur_ara]  # prosedur_ara her zaman var; diğerleri aşağıdaki araclar bölümünden
+
+ajana_gitmeyenler:                   # hazır cümle dönen kategoriler (davranis: reddet | kapsam_disi)
+  guvenlik:
+    aciklama: "<Kötü niyetli talep nedir bu alanda? ör. başkasının verisini isteme, kontrolü atlatma>"
+    davranis: reddet
+  diger:
+    aciklama: "<Kapsam dışı talepler>"
+    davranis: kapsam_disi
+
+araclar:                             # sahte (mock) araçlar: açıklama + JSON veri dosyası
+  arac_1:
+    aciklama: "<Ne getirir? Ne zaman kullan? Ne zaman KULLANMA?> (model aracı sadece bu metne bakarak seçer)"
+    veri: veri/arac_1.json           # liste; her kayıtta "kullanici_no" alanı olmalı

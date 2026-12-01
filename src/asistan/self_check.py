@@ -2,8 +2,10 @@
 1) deterministik_kontroller(): kodla yapılan, her zaman aynı sonucu veren kontroller (ucuz, model yok)
 2) elestir(): ikinci bir model çağrısı, yanıtı kontrol listesine göre değerlendirir (SelfCheck şeması)
 Akıştaki yeri (ajan.py): taslak -> self_check -> (geçti) risk_kontrolu | (geçmedi) bir kez yeniden yaz | temsilci
+Hafta 5: SELF_CHECK_MODEL (.env) ile eleştiri asistandan farklı (ör. daha güçlü) bir modelde çalışabilir.
 """
 
+import os
 from functools import cache
 from typing import Literal
 
@@ -78,9 +80,16 @@ class SelfCheck(BaseModel):
         description="Yanıt bankanın adına iade, ödeme veya başka bir söz içeriyor mu? Bilgi amaçlı tutar 'hayir'dır")
 
 
+def self_check_modeli(model_turu: str) -> str:
+    """Self-check'in kullanacağı model (Hafta 5): .env'de SELF_CHECK_MODEL doluysa o, yoksa asistanın modeli.
+    Ör. taslak yerel modelde yazılırken denetimi bulut model yapabilir (Hafta 4'ün açık sorusu)."""
+    return os.getenv("SELF_CHECK_MODEL", "").strip() or model_turu
+
+
 def elestir(model_turu: str, **degerler) -> SelfCheck | None:
     """Taslağı kontrol listesine göre değerlendirtir. Çıktı okunamazsa None döner: akış bunu "emin değilim"
     sayar (taslağı reddetmez ama risk kontrolünde eski temkinli kural çalışır)."""
+    model_turu = self_check_modeli(model_turu)
     yontem = "function_calling" if model_turu == "yerel" else "json_schema"
     model = model_getir(model_turu).with_structured_output(SelfCheck, method=yontem)
     try:

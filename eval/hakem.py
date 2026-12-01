@@ -1,16 +1,20 @@
 """LLM-as-judge: güçlü model (CLAUDE_MODEL_GUCLU) müşteri yanıtlarını 1-5 arası puanlar (Hafta 4, adım 6).
 Ölçütler: doğruluk (kaynağa ve eğitmen notuna göre), eksiksizlik, banka dili, empati. Her puanın gerekçesi var.
 Hakem de bir modeldir ve yanılabilir: --sinama, hakemi eğitmenin elle verdiği puanlarla karşılaştırır.
+Hafta 5: hakem v2 asistanın gördüğü MASKELİ müşteri verisini (araç çıktıları) de görür; talep ve yanıt buluta
+gitmeden maskelenir (Hafta 4'te talepteki IBAN gibi bilgiler hakeme olduğu gibi gidiyordu).
 
 Kullanım:
   python eval/hakem.py eval/sonuclar/test_seti_bulut_ajan_....csv     # bir değerlendirme koşusunun yanıtları
   python eval/hakem.py --ab ab_taslak_v1_v2_....csv                    # A/B testinin iki sürümü (1. koşu)
   python eval/hakem.py --sinama                                        # hakemi sına (eval/hakem_sinama.csv, 10 satır)
+  python eval/hakem.py --sinama --surum v1                             # Hafta 4'ün hakemiyle (müşteri verisi yok)
 """
 
 import argparse
 import csv
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -19,7 +23,9 @@ from pydantic import BaseModel, Field
 EVAL_KLASORU = Path(__file__).parent
 sys.path.insert(0, str(EVAL_KLASORU.parent / "src"))  # "import asistan" için
 
+from asistan.araclar import OKUMA_ARACLARI, musteri_oturumu  # noqa: E402
 from asistan.ayarlar import model_getir  # noqa: E402
+from asistan.maskeleme import maske_oturumu, maskele, tam_veri_bul  # noqa: E402
 from asistan.rag.indeksle import PARCA_DOSYASI  # noqa: E402
 from asistan.sablonlar import mesajlar  # noqa: E402
 
@@ -49,13 +55,38 @@ def kaynak_metinleri(kaynaklar: str) -> str:
     return "\n\n".join(f"[{k}]\n{parcalar[k]}" for k in secilen) or "(yanıt hiçbir prosedüre atıf yapmıyor)"
 
 
+def buluta_hazirla(metin: str) -> str:
+    """Hakem bulut modelde çalışır: metindeki tam numaralar maskelenir. Yanıtta tam numara varsa bunu hakeme
+    not olarak söyleriz (yoksa hakem 'tam kart numarası yazılmış' hatasını göremezdi)."""
+    tamlar = tam_veri_bul(metin)
+    return maskele(metin) + (f"\n(Not: bu metinde tam {', '.join(tamlar)} yazılmıştı; hakeme maskeli gösteriliyor.)"
+                             if tamlar else "")
+
+
+def arac_verisi_getir(test_id: str) -> str:
+    """Sınama satırları için (Hafta 5): test setindeki satırın beklenen araçlarını mock API'den çağırıp MASKELİ
+    çıktıyı döner. Asistanın o yanıtı yazarken gördüğü veriyle aynıdır (veri sabit)."""
+    with open(EVAL_KLASORU / "test_seti.csv", encoding="utf-8") as f:
+        satir = next((s for s in csv.DictReader(f) if s["id"] == test_id), None)
+    if satir is None:
+        return "(müşteri verisi yok)"
+    araclar = {a.name: a for a in OKUMA_ARACLARI}
+    parcalar = []
+    with maske_oturumu(f"hakem-{test_id}"), musteri_oturumu(satir["musteri_no"]):
+        for ad in filter(None, satir["beklenen_araclar"].split(";")):
+            if ad not in ("prosedur_ara", "doviz_kuru", "risk_skoru"):  # prosedür ayrı bölümde; diğerleri parametre ister
+                parcalar.append(araclar[ad].invoke({}))
+    return "\n".join(parcalar) or "(müşteri verisi yok)"
+
+
 def puanla(satir: dict) -> HakemPuani | None:
     model = model_getir("guclu").with_structured_output(HakemPuani, method="json_schema")
     try:
         puan = model.invoke(mesajlar(
-            "hakem", "guclu", talep=satir["talep"], davranis=satir["tahmin_davranis"],
+            "hakem", "guclu", talep=buluta_hazirla(satir["talep"]), davranis=satir["tahmin_davranis"],
             kaynak_metinleri=kaynak_metinleri(satir.get("kaynaklar", "")),
-            egitmen_notu=satir.get("not") or "(not yok)", yanit=satir["yanit"]))
+            arac_verisi=satir.get("arac_verisi") or "(müşteri verisi yok)",
+            egitmen_notu=satir.get("not") or "(not yok)", yanit=buluta_hazirla(satir["yanit"])))
     except Exception as e:
         print(f"  {satir['id']}: hakem çıktısı okunamadı ({type(e).__name__})")
         return None
@@ -91,7 +122,10 @@ def sinama() -> int:
     """Hakemi eğitmenin beklenen puanlarıyla karşılaştırır: tam eşleşme ve ±1 içinde kalma oranı."""
     with open(SINAMA_DOSYASI, encoding="utf-8") as f:
         satirlar = list(csv.DictReader(f))
-    print(f"Hakem sınaması: {len(satirlar)} satır ({SINAMA_DOSYASI.name})\n")
+    for s in satirlar:  # "Hafta 4 bulut T01" -> T01'in müşteri verisi (maskeli)
+        s["arac_verisi"] = arac_verisi_getir(s["kaynak"].split()[-1])
+    print(f"Hakem sınaması: {len(satirlar)} satır ({SINAMA_DOSYASI.name}), hakem şablonu "
+          f"{os.getenv('SABLON_HAKEM') or 'varsayılan'}\n")
     print(f"  {'id':<5}" + "".join(f"{o:>16}" for o in OLCUTLER) + "   (hakem / eğitmen)")
     farklar = {o: [] for o in OLCUTLER}
     for s in satirlar:
@@ -123,7 +157,10 @@ def main() -> int:
     parser.add_argument("--ab", help="ab_testi.py'nin ürettiği dosya (eval/sonuclar/ altında)")
     parser.add_argument("--sinama", action="store_true", help="hakemi eğitmen puanlarıyla karşılaştır")
     parser.add_argument("--limit", type=int, default=0, help="sadece ilk N yanıt")
+    parser.add_argument("--surum", default="", help="hakem şablonu sürümü (v1: Hafta 4, v2: müşteri verisi de var)")
     args = parser.parse_args()
+    if args.surum:
+        os.environ["SABLON_HAKEM"] = args.surum  # sablonlar.py her çağrıda ortamdan okur
 
     if args.sinama:
         return sinama()

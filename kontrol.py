@@ -1,6 +1,6 @@
-"""Ortam kontrolü (Hafta 1'de eklendi, Hafta 2, 3 ve 4'te genişletildi): Python, paketler, .env, veri,
+"""Ortam kontrolü (Hafta 1'de eklendi, Hafta 2, 3, 4 ve 5'te genişletildi): Python, paketler, .env, veri,
 mock API uç noktaları, Ollama (sohbet + embedding modeli), prosedür indeksi, prompt şablonları, maskeleme,
-asistan akışı ve Claude erişimi.
+Hafta 5'te şifreli hafıza, çok ajan (uzmanlar; Lab 2: eft) ve MCP sunucusu, asistan akışı ve Claude erişimi.
 Her haftanın başında ve sonunda çalıştırın: python kontrol.py
 Her madde ✅ (tamam), ⚠️ (uyarı, devam edilebilir) veya ❌ (düzeltilmeli) olarak raporlanır.
 """
@@ -41,7 +41,8 @@ def python_surumu():
 
 def paketler():
     gerekli = ["langchain", "langgraph", "langchain_anthropic", "langchain_ollama",
-               "langchain_mcp_adapters", "faiss", "fastapi", "uvicorn", "httpx", "streamlit", "dotenv"]
+               "langchain_mcp_adapters", "faiss", "fastapi", "uvicorn", "httpx", "streamlit", "dotenv",
+               "cryptography", "yaml"]
     eksik = []
     for ad in gerekli:
         try:
@@ -71,7 +72,8 @@ def veri_dosyalari():
     from asistan.kategoriler import KATEGORILER
 
     dosyalar = ["data/musteriler.json", "data/kart_islemleri.json", "data/hesap_durumu.json",
-                "data/kredi_basvurulari.json", "data/gecmis_talepler.json", "data/harici_veri.json", "data/talepler.csv",
+                "data/kredi_basvurulari.json", "data/gecmis_talepler.json", "data/harici_veri.json", "data/eft_islemleri.json",
+                "data/talepler.csv",
                 "eval/test_seti.csv", "eval/ortak_set.csv"]
     eksik = [d for d in dosyalar if not (PROJE_KOKU / d).exists()]
     if eksik:
@@ -83,7 +85,8 @@ def veri_dosyalari():
     with open(PROJE_KOKU / "eval" / "test_seti.csv", encoding="utf-8") as f:
         kolonlar = next(csv.reader(f))
     beklenen = ["id", "talep", "musteri_no", "beklenen_kategori", "ikinci_konu", "beklenen_davranis",
-                "beklenen_araclar", "beklenen_kaynak", "zorluk", "olmasi_gereken", "olmamasi_gereken", "not"]
+                "beklenen_araclar", "beklenen_kaynak", "zorluk", "olmasi_gereken", "olmamasi_gereken", "not",
+                "ikinci_mesaj"]
     if kolonlar != beklenen:
         raise RuntimeError(f"test_seti.csv kolonları beklenen formata uymuyor: {kolonlar}")
     prosedur_sayisi = len(list((PROJE_KOKU / "data" / "prosedurler").rglob("*.md")))
@@ -112,7 +115,7 @@ def mock_api():
             if arac.name == "prosedur_ara":  # API'yi değil indeksi kullanır: ayrı kontrol ("Prosedür indeksi")
                 continue
             try:
-                arac.invoke({})
+                arac.invoke({"islem_id": "I00004"} if arac.name == "risk_skoru" else {})  # risk_skoru: M0001'in bir işlemi
             except NotImplementedError:  # lab görevi henüz yapılmamış
                 yazilmamis.append(arac.name)
             except ApiHatasi as e:
@@ -191,6 +194,50 @@ def maskeleme():
     return f"{len(testler)} test geçti; araç çıktısı maskeli"
 
 
+def hafiza():
+    """Hafta 5: eşleme tablosunun şifreli deposu (tests/test_hafiza.py) ve anahtarın varlığı."""
+    sys.path.insert(0, str(PROJE_KOKU / "tests"))
+    import test_hafiza
+
+    eski = {k: os.environ.get(k) for k in ("MASKE_ANAHTARI", "MASKE_TTL_DK")}
+    from asistan import maskeleme
+    gercek_depo = maskeleme.DEPO_DOSYASI
+    try:
+        testler = [f for ad, f in vars(test_hafiza).items() if ad.startswith("test_")]
+        for test in testler:
+            test()
+    finally:  # testler geçici anahtar ve dosya kullanır: ortamı geri koy
+        maskeleme.DEPO_DOSYASI = gercek_depo
+        maskeleme._TABLOLAR.clear()
+        for k, v in eski.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    if not os.getenv("MASKE_ANAHTARI"):
+        raise Uyari(f"{len(testler)} test geçti, ama .env'de MASKE_ANAHTARI yok: eşleme tablosu sadece bellekte "
+                    "(anahtar üretmek için .env.example'a bakın)")
+    return f"{len(testler)} test geçti; şifreli depo açık (TTL {os.getenv('MASKE_TTL_DK', '30')} dk)"
+
+
+def cok_ajan():
+    """Hafta 5: çok ajan grafı kuruluyor mu, hangi uzmanlar var? (model çağırmaz) Lab 2: eft uzmanı."""
+    from asistan.cok_ajan import GRAF
+    from asistan.kategoriler import KATEGORILER
+
+    uzmanlar = ", ".join(f"{ad} ({len(k['araclar'])} araç)" for ad, k in KATEGORILER.items())
+    if "eft" not in KATEGORILER:
+        raise Uyari(f"uzmanlar: {uzmanlar}; eft uzmanı yok (Lab 2: kategoriler.py)")
+    if not {"eft_islemleri", "risk_skoru"} <= set(KATEGORILER["eft"]["araclar"]):
+        raise Uyari(f"eft uzmanının araç listesi eksik: {KATEGORILER['eft']['araclar']} (Lab 2)")
+    return f"{len(GRAF.nodes) - 1} düğüm; uzmanlar: {uzmanlar}"
+
+
+def mcp_sunucusu():
+    """Hafta 5: uzman sistem (risk skoru) MCP sunucusu açılıyor ve araçlarını listeliyor mu?"""
+    from asistan.mcp_sunucu import mcp_araclarini_yukle
+
+    araclar = mcp_araclarini_yukle("M0031")
+    return f"araçlar: {', '.join(araclar)}"
+
+
 def yerel_model_cagrisi():
     from asistan import cevapla
 
@@ -220,6 +267,9 @@ if __name__ == "__main__":
     kontrol("Prosedür indeksi", prosedur_indeksi)
     kontrol("Prompt şablonları", prompt_sablonlari)
     kontrol("Maskeleme testleri", maskeleme)
+    kontrol("Hafıza (şifreli depo)", hafiza)
+    kontrol("Çok ajan (uzmanlar)", cok_ajan)
+    kontrol("MCP sunucusu (risk skoru)", mcp_sunucusu)
     kontrol("Yerel model + ajan akışı", yerel_model_cagrisi)
     kontrol("Claude çağrısı", claude_cagrisi)
 

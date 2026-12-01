@@ -1,4 +1,5 @@
-"""Her cevapla() çalıştırmasının izini (trace) kaydeder (Hafta 3, adım 6; Hafta 4'te şablon sürümü ve maskeleme kontrolü).
+"""Her cevapla() çalıştırmasının izini (trace) kaydeder (Hafta 3, adım 6; Hafta 4'te şablon sürümü ve maskeleme kontrolü;
+Hafta 5'te çok ajanda plan ve uzman olayları, arayüz için iz özeti).
 Bir iz şunları söyler: hangi düğümler hangi sırayla ve kaç ms'de çalıştı, hangi araçlar çağrıldı, prosedür
 aramasında hangi parçalar hangi skorla geldi, her model çağrısı kaç token harcadı, hangi şablon sürümleri
 kullanıldı ve modele maskelenmemiş kişisel veri gitti mi (maskesiz_veri).
@@ -61,19 +62,43 @@ def iz_kaydi(islem: str, **bilgi):
 
 def iz_yaz(iz: dict) -> None:
     """İzi özetler (toplam süre, toplam token) ve maskeleyip dosyaya bir satır olarak ekler.
-    Yazma hatası asistanı durdurmaz; sadece loglanır."""
-    if os.getenv("TRACING", "jsonl").strip().lower() == "kapali":
-        return
+    Yazma hatası asistanı durdurmaz; sadece loglanır. Özet, TRACING=kapali olsa da hesaplanır (arayüz kullanır)."""
     modeller = [o for o in iz["olaylar"] if o["tur"] == "model"]
     iz["toplam_sure_ms"] = round((time.perf_counter() - iz.pop("_baslangic")) * 1000)
     iz["toplam_token"] = {"girdi": sum(o.get("girdi_token") or 0 for o in modeller),
                           "cikti": sum(o.get("cikti_token") or 0 for o in modeller)}
+    if os.getenv("TRACING", "jsonl").strip().lower() == "kapali":
+        return
     try:
         IZ_KLASORU.mkdir(parents=True, exist_ok=True)
         with open(IZ_KLASORU / f"{datetime.now():%Y-%m-%d}.jsonl", "a", encoding="utf-8") as f:
             f.write(maskele(json.dumps(iz, ensure_ascii=False, default=str)) + "\n")
     except OSError as e:
         log.warning("iz yazılamadı: %s", e)
+
+
+# ---------------------------------------------------------------------------
+# Maliyet (Hafta 5): izdeki token sayıları x .env'deki fiyatlar
+# ---------------------------------------------------------------------------
+
+def fiyat(model_adi: str) -> tuple[float, float]:
+    """Bir modelin 1M token başına (girdi, çıktı) USD fiyatı, .env'deki FIYAT_* değerlerinden. Yerel model 0."""
+    for tur, env in (("BULUT", "CLAUDE_MODEL"), ("GUCLU", "CLAUDE_MODEL_GUCLU")):
+        if model_adi and model_adi == os.getenv(env):
+            return float(os.getenv(f"FIYAT_GIRDI_{tur}") or 0), float(os.getenv(f"FIYAT_CIKTI_{tur}") or 0)
+    return 0.0, 0.0
+
+
+def iz_maliyeti(iz: dict) -> dict:
+    """Bir talebin toplam token'ı ve tahmini maliyeti (USD). Her model çağrısı kendi modelinin fiyatıyla:
+    ör. taslak yerel, self-check bulut ise sadece self-check ücretlidir."""
+    girdi = cikti = usd = 0.0
+    for o in iz.get("olaylar", []):
+        if o["tur"] == "model":
+            g, c = o.get("girdi_token") or 0, o.get("cikti_token") or 0
+            fg, fc = fiyat(o.get("ad", ""))
+            girdi, cikti, usd = girdi + g, cikti + c, usd + (g * fg + c * fc) / 1_000_000
+    return {"girdi_token": int(girdi), "cikti_token": int(cikti), "maliyet_usd": round(usd, 5)}
 
 
 # ---------------------------------------------------------------------------
@@ -91,13 +116,17 @@ class IzToplayici(BaseCallbackHandler):
         self.maskesiz: dict = {}  # run_id -> modele giden metinde bulunan maskesiz kişisel veri türleri
 
     def _ac(self, run_id, tur, ad, metadata):
-        self.acik[run_id] = (tur, ad, (metadata or {}).get("langgraph_node", ""), time.perf_counter())
+        # Hafta 5: çok ajanda model çağrısının hangi uzmana ait olduğu metadata'da gelir (cok_ajan.py)
+        self.acik[run_id] = (tur, ad, (metadata or {}).get("langgraph_node", ""), time.perf_counter(),
+                             (metadata or {}).get("uzman"))
 
     def _kapat(self, run_id, **ek):
         if run_id not in self.acik:
             return
-        tur, ad, dugum, baslangic = self.acik.pop(run_id)
+        tur, ad, dugum, baslangic, uzman = self.acik.pop(run_id)
         sure = round((time.perf_counter() - baslangic) * 1000)
+        if uzman:
+            ek["uzman"] = uzman
         if tur == "dugum":
             olay_ekle("dugum", ad=ad, sure_ms=sure, **ek)
         else:

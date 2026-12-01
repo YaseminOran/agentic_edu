@@ -1,0 +1,14 @@
+[
+  {"kullanici_no": "P0001", "ad_soyad": "Deniz Deneme", "eposta": "deniz.deneme@ornek.test",
+   "cihazlar": [{"cihaz_no": "LPT-1042", "tur": "dizustu", "model": "Örnek Book 14", "zimmet_tarihi": "2025-02-10",
+                 "garanti_bitis": "2028-02", "durum": "aktif", "acik_ariza_kaydi": null},
+                {"cihaz_no": "YZC-0007", "tur": "yazici", "model": "Kat 3 ortak yazıcı", "zimmet_tarihi": "2024-05-01",
+                 "garanti_bitis": "2026-05", "durum": "aktif", "acik_ariza_kaydi": null}]},
+  {"kullanici_no": "P0002", "ad_soyad": "Ece Kurmaca", "eposta": "ece.kurmaca@ornek.test",
+   "cihazlar": [{"cihaz_no": "LPT-0815", "tur": "dizustu", "model": "Örnek Book 13", "zimmet_tarihi": "2022-09-01",
+                 "garanti_bitis": "2025-09", "durum": "aktif", "acik_ariza_kaydi": null}]},
+  {"kullanici_no": "P0003", "ad_soyad": "Can Prova", "eposta": "can.prova@ornek.test",
+   "cihazlar": [{"cihaz_no": "LPT-1210", "tur": "dizustu", "model": "Örnek Book 14", "zimmet_tarihi": "2026-01-15",
+                 "garanti_bitis": "2029-01", "durum": "aktif",
+                 "acik_ariza_kaydi": "ARZ-3301: disk doluluğu %97 (2026-11-28 otomatik uyarı)"}]}
+]

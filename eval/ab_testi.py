@@ -6,6 +6,9 @@ Kullanım:
   python eval/ab_testi.py                                   # taslak v1 vs v2, test_seti, yerel, 1 tekrar
   python eval/ab_testi.py --a v1 --b v2 --tekrar 3          # 3 tekrar: ortalama ve aralık
   python eval/ab_testi.py --id T01,T12,T13,T33 --model bulut  # sadece bu satırlar (ders içi hızlı ölçüm)
+Hafta 5: şablon yerine bir AYAR da karşılaştırılabilir (--degisken). Ör. taslak yerelde, self-check bulutta:
+  python eval/ab_testi.py --sablon self_check --degisken SELF_CHECK_MODEL --a - --b bulut --tekrar 2
+  ("-" = boş: self-check asistanla aynı modelde çalışır)
 """
 
 import argparse
@@ -22,11 +25,14 @@ sys.path.insert(0, str(EVAL_KLASORU))  # calistir.py'deki ölçüm fonksiyonlar�
 from calistir import adim_maliyeti, degerlendir, metrikler, satirlari_sec  # noqa: E402
 
 
-def surumu_calistir(sablon: str, surum: str, satirlar: list[dict], model: str, tekrar: int) -> list[dict]:
-    """Bir sürümü `tekrar` kez çalıştırır. Her koşu: {"metrik": {...}, "satirlar": {id: sonuç}, "token": ort.}"""
+def surumu_calistir(sablon: str, surum: str, satirlar: list[dict], model: str, tekrar: int,
+                    degisken: str = "") -> list[dict]:
+    """Bir sürümü `tekrar` kez çalıştırır. Her koşu: {"metrik": {...}, "satirlar": {id: sonuç}, "token": ort.}
+    degisken verilirse (Hafta 5) SABLON_<AD> yerine o ortam değişkeni ayarlanır, ör. SELF_CHECK_MODEL=bulut."""
     from asistan import cevapla
 
-    os.environ[f"SABLON_{sablon.upper()}"] = surum  # sablonlar.py her çağrıda .env/ortamdan okur
+    # sablonlar.py ve self_check.py her çağrıda ortamdan okur; "-" boş demektir (varsayılan davranış)
+    os.environ[degisken or f"SABLON_{sablon.upper()}"] = "" if surum == "-" else surum
     kosular = []
     for i in range(1, tekrar + 1):
         print(f"  {sablon}={surum}  koşu {i}/{tekrar} ({len(satirlar)} satır)...", flush=True)
@@ -47,7 +53,7 @@ def ozetle(degerler: list[float | None]) -> str:
     if not degerler:
         return "-"
     ort = sum(degerler) / len(degerler)
-    bicim = ".1f" if ort < 100 and ort != int(ort) else ".0f"
+    bicim = ".4f" if 0 < ort < 1 else ".1f" if ort < 100 and ort != int(ort) else ".0f"  # maliyet (USD) küçük sayı
     if len(degerler) == 1:
         return f"{ort:{bicim}}"
     return f"{ort:{bicim}} [{min(degerler):{bicim}}–{max(degerler):{bicim}}]"
@@ -70,13 +76,15 @@ def main() -> int:
     parser.add_argument("--id", default="", help="sadece bu satırlar, virgülle")
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--tekrar", type=int, default=1, help="her sürüm kaç kez çalışsın (yerel modelde 3 önerilir)")
+    parser.add_argument("--degisken", default="", help="Hafta 5: şablon yerine bu ortam değişkenini karşılaştır "
+                                                       "(ör. SELF_CHECK_MODEL); --a/--b onun değerleri")
     args = parser.parse_args()
 
     satirlar = satirlari_sec(args.set, args.id, args.limit)
     print(f"A/B testi: {args.sablon} {args.a} vs {args.b} | {args.set}, {len(satirlar)} satır, "
           f"model={args.model}, {args.tekrar} tekrar\n")
-    a = surumu_calistir(args.sablon, args.a, satirlar, args.model, args.tekrar)
-    b = surumu_calistir(args.sablon, args.b, satirlar, args.model, args.tekrar)
+    a = surumu_calistir(args.sablon, args.a, satirlar, args.model, args.tekrar, args.degisken)
+    b = surumu_calistir(args.sablon, args.b, satirlar, args.model, args.tekrar, args.degisken)
 
     print(f"\n=== Metrikler ({'ortalama [aralık]' if args.tekrar > 1 else 'tek koşu'}) ===")
     print(f"  {'':<28}{args.a:>20}{args.b:>20}{'fark':>8}")
@@ -85,8 +93,9 @@ def main() -> int:
         kb = [k["metrik"][ad] for k in b]
         fark = ""
         if all(x is not None for x in ka + kb):
-            fark = f"{sum(kb) / len(kb) - sum(ka) / len(ka):+.0f}" if "süre" not in ad else \
-                   f"{sum(kb) / len(kb) - sum(ka) / len(ka):+.1f}"
+            fark = (f"{sum(kb) / len(kb) - sum(ka) / len(ka):+.4f}" if "USD" in ad else
+                    f"{sum(kb) / len(kb) - sum(ka) / len(ka):+.1f}" if "süre" in ad else
+                    f"{sum(kb) / len(kb) - sum(ka) / len(ka):+.0f}")
         print(f"  {ad:<28}{ozetle(ka):>20}{ozetle(kb):>20}{fark:>8}")
 
     print("\n=== Değişen satırlar (davranış doğruluğu, tekrarların çoğunluğuna göre) ===")
@@ -100,7 +109,7 @@ def main() -> int:
                   f"{'✓' if dogru_b else '✗'} {dav_b:<16} ({yon}; beklenen {s['beklenen_davranis']})")
     print(f"  {degisen} satır değişti" if degisen else "  Davranış doğruluğu hiçbir satırda değişmedi.")
 
-    dosya = EVAL_KLASORU / "sonuclar" / (f"ab_{args.sablon}_{args.a}_{args.b}_{args.set}_{args.model}_"
+    dosya = EVAL_KLASORU / "sonuclar" / (f"ab_{args.degisken or args.sablon}_{args.a}_{args.b}_{args.set}_{args.model}_"
                                          f"{datetime.now():%Y%m%d_%H%M%S}.csv")
     dosya.parent.mkdir(exist_ok=True)
     with open(dosya, "w", newline="", encoding="utf-8") as f:

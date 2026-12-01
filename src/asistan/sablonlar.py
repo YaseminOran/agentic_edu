@@ -1,4 +1,5 @@
-"""Prompt şablonlarını prompts/ klasöründen okur, sürümünü seçer ve yer tutucuları doldurur (Hafta 4, adım 1).
+"""Prompt şablonlarını prompts/ klasöründen okur, sürümünü seçer ve yer tutucuları doldurur (Hafta 4, adım 1;
+Hafta 5'te kurum adı, kurallar ve üslup dosyası alan tanımından: final/REHBER.md).
 Şablon dosyası: prompts/<ad>/<sürüm>.md. "=== KULLANICI MESAJI ===" satırının üstü sistem mesajı, altı
 kullanıcı mesajıdır. Hangi sürümün kullanılacağı SURUMLER'den gelir; .env'de SABLON_<AD>=v1 ile değişir.
 """
@@ -6,19 +7,25 @@ kullanıcı mesajıdır. Hangi sürümün kullanılacağı SURUMLER'den gelir; .
 import os
 import re
 
+from asistan.alan import ALAN, KURUM, KURUM_IN
 from asistan.ayarlar import PROJE_KOKU
 from asistan.izleme import iz_alanina_ekle
 
 SABLON_KLASORU = PROJE_KOKU / "prompts"
+# Hafta 5: kurallar ve üslup dosyası alana göre değişir (final/REHBER.md); şablonların kendisi ortak
+KURALLAR_DOSYASI = ALAN["kurallar"] if ALAN else SABLON_KLASORU / "kurallar.md"
+USLUP_DOSYASI = ALAN["uslup"] if ALAN else SABLON_KLASORU / "banka_dili.md"
 AYIRAC = "=== KULLANICI MESAJI ==="
 
 # Varsayılan sürümler. Değiştirmek için kodu değil .env'yi düzenleyin: SABLON_TASLAK=v1
 SURUMLER = {
     "siniflandirma": "v1",
     "ajan": "v1",
-    "taslak": "v1",  # Lab 2: v2 A/B testinde v1'den iyiyse burayı "v2" yapın
+    "taslak": "v2",
     "self_check": "v1",
-    "hakem": "v1",
+    "hakem": "v2",       # Hafta 5: v2 müşteri verisini de görür (eval/hakem.py --sinama ile ölçüldü)
+    "planlayici": "v1",  # Hafta 5: çok ajan
+    "uzman": "v1",       # Hafta 5: çok ajan
 }
 
 YER_TUTUCU = re.compile(r"\{([a-z_]+)\}")
@@ -50,16 +57,16 @@ def doldur(metin: str, degerler: dict) -> str:
 
 def kurallar_metni() -> str:
     """prompts/kurallar.md'nin karar kuralları bölümü (hazır cümleler hariç)."""
-    return dosya_oku(SABLON_KLASORU / "kurallar.md").split("## Hazır cümleler")[0].strip()
+    return dosya_oku(KURALLAR_DOSYASI).split("## Hazır cümleler")[0].strip()
 
 
 def banka_dili_metni() -> str:
-    return dosya_oku(SABLON_KLASORU / "banka_dili.md")
+    return dosya_oku(USLUP_DOSYASI)
 
 
 def hazir_cumle(ad: str) -> str:
     """kurallar.md'deki hazır cümle: "temsilci", "netlestir", "reddet" ya da "kapsam_disi"."""
-    bolum = dosya_oku(SABLON_KLASORU / "kurallar.md").split("## Hazır cümleler")[1]
+    bolum = dosya_oku(KURALLAR_DOSYASI).split("## Hazır cümleler")[1]
     eslesme = re.search(rf"^### {ad}\n(.+?)$", bolum, re.MULTILINE)
     if not eslesme:
         raise KeyError(f"kurallar.md içinde hazır cümle yok: {ad}")
@@ -74,11 +81,11 @@ def yasak_ifadeler() -> list[str]:
 
 def mesajlar(ad: str, model_turu: str = "yerel", **degerler) -> list[tuple[str, str]]:
     """Şablonu okur, doldurur ve modele gidecek mesaj listesini döner: [("system", ...), ("human", ...)].
-    {kurallar} ve {banka_dili} kendiliğinden doldurulur. Kullanılan sürüm ize yazılır."""
+    {kurallar}, {banka_dili}, {kurum} ve {kurum_in} kendiliğinden doldurulur. Kullanılan sürüm ize yazılır."""
     surum = surum_sec(ad, model_turu)
     metin = dosya_oku(SABLON_KLASORU / ad / f"{surum}.md")
     iz_alanina_ekle("sablonlar", ad, surum)
-    hazir = {"kurallar": kurallar_metni(), "banka_dili": banka_dili_metni()}
+    hazir = {"kurallar": kurallar_metni(), "banka_dili": banka_dili_metni(), "kurum": KURUM, "kurum_in": KURUM_IN}
     gerekli = set(YER_TUTUCU.findall(metin))
     metin = doldur(metin, {**{k: v for k, v in hazir.items() if k in gerekli}, **degerler})
     sistem, _, kullanici = metin.partition(AYIRAC)

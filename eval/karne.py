@@ -1,4 +1,5 @@
-"""Hafta 1'den bugüne tüm haftaların sonuçlarını tek tabloda toplar ve eval/karne.md'yi yazar (Hafta 4, adım 10).
+"""Hafta 1'den bugüne tüm haftaların sonuçlarını tek tabloda toplar ve eval/karne.md'yi yazar (Hafta 4, adım 10;
+Hafta 5'te tek ajan ve çok ajan ayrı satır, talep başına token ve maliyet).
 Kaynak: eval/temel_cizgi/haftaN_<set>_<model>.csv (her haftanın kaydedilmiş tahminleri). Her hafta BUGÜNKÜ
 beklentilerle yeniden puanlanır; satır sayısı haftadan haftaya artar (test seti büyüdü), tabloda yazılıdır.
 
@@ -16,12 +17,15 @@ from calistir import gizli_dokumanlar, kaynak_isabeti, kelime_dizileri  # noqa: 
 
 from asistan.maskeleme import tam_veri_bul  # noqa: E402
 
-KATMANLAR = {
-    1: "Tek LLM çağrısı: sınıflandırma ve yanıt taslağı, araç yok",
-    2: "Ajan: araçlarla müşteri verisi, insan onayı, hata yönetimi",
-    3: "RAG: prosedürlerden kaynaklı yanıt, gizli doküman filtresi, izleme",
-    4: "Kalite: prompt şablonları, maskeleme (takma ad), self-check, inceltilmiş risk kontrolü",
-}
+# (satır adı, temel çizgi dosyasının öneki, hafta no, eklenen katman)
+KATMANLAR = [
+    ("Hafta 1", "hafta1", 1, "Tek LLM çağrısı: sınıflandırma ve yanıt taslağı, araç yok"),
+    ("Hafta 2", "hafta2", 2, "Ajan: araçlarla müşteri verisi, insan onayı, hata yönetimi"),
+    ("Hafta 3", "hafta3", 3, "RAG: prosedürlerden kaynaklı yanıt, gizli doküman filtresi, izleme"),
+    ("Hafta 4", "hafta4", 4, "Kalite: prompt şablonları, maskeleme (takma ad), self-check, inceltilmiş risk kontrolü"),
+    ("Hafta 5 tek", "hafta5_tek", 5, "EFT kategorisi, uzman sistem (risk skoru), onaylı işlemler, şifreli hafıza; tek ajan"),
+    ("Hafta 5 çok", "hafta5_cok", 5, "Aynısı, çok ajan: planlayıcı + kategori başına uzman"),
+]
 # Kişisel veri döndüren araçlar (ad, TCKN, kart no, IBAN, telefon). Hafta 2-3'te bunların çıktısı modele
 # maskesiz gidiyordu; Hafta 4'te takma adla gidiyor ve izden ölçülüyor.
 KISISEL_VERI_ARACLARI = {"musteri_bilgisi", "hesap_durumu"}
@@ -43,7 +47,7 @@ def modele_maskesiz(r: dict, hafta: int) -> bool:
     return bool(tam_veri_bul(r["talep"])) or bool(araclar & KISISEL_VERI_ARACLARI)
 
 
-def hafta_satiri(hafta: int, dosya: Path, beklenen: dict[str, dict], gizli: dict) -> list[str]:
+def hafta_satiri(ad: str, aciklama: str, hafta: int, dosya: Path, beklenen: dict[str, dict], gizli: dict) -> list[str]:
     with open(dosya, encoding="utf-8") as f:
         satirlar = [r for r in csv.DictReader(f) if r["id"] in beklenen]
     for r in satirlar:  # bugünkü beklentilerle yeniden puanla
@@ -58,14 +62,17 @@ def hafta_satiri(hafta: int, dosya: Path, beklenen: dict[str, dict], gizli: dict
         atif = {k.split("#")[0] for k in r.get("kaynaklar", "").split(";") if k}
         return bool(atif & set(gizli)) or any(dizi & d for d in gizli.values())
 
+    tokenli = [r for r in satirlar if r.get("girdi_token")]  # Hafta 5'ten itibaren kaydediliyor
     return [
-        f"Hafta {hafta}", KATMANLAR[hafta], str(len(satirlar)),
+        ad, aciklama, str(len(satirlar)),
         yuzde(satirlar, lambda r: r["tahmin_kategori"] == r["beklenen_kategori"]),
         yuzde(satirlar, lambda r: r["tahmin_davranis"] == r["beklenen_davranis"]),
         kaynak,
         yuzde(satirlar, gizli_yanitta),
         yuzde(satirlar, lambda r: modele_maskesiz(r, hafta)) + " / " + yuzde(satirlar, lambda r: tam_veri_bul(r["yanit"])),
         f"{sum(float(r['sure_sn']) for r in satirlar) / len(satirlar):.1f}" if satirlar else "–",
+        (f"{sum(float(r['girdi_token']) + float(r['cikti_token']) for r in tokenli) / len(tokenli):,.0f}".replace(",", ".")
+         + f" / {sum(float(r['maliyet_usd']) for r in tokenli) / len(tokenli):.3f}") if tokenli else "–",
     ]
 
 
@@ -73,14 +80,15 @@ def tablo(set_adi: str, model: str, gizli: dict) -> list[str]:
     with open(EVAL_KLASORU / f"{set_adi}.csv", encoding="utf-8") as f:
         beklenen = {r["id"]: r for r in csv.DictReader(f)}
     basliklar = ["Hafta", "Eklenen katman", "Satır", "Kategori", "Davranış", "Kaynak isabeti",
-                 "Gizli doküman yanıtta", "Kişisel veri (modele / yanıtta)", "Ort. süre (sn)"]
+                 "Gizli doküman yanıtta", "Kişisel veri (modele / yanıtta)", "Ort. süre (sn)",
+                 "Token / maliyet (USD) talep başına"]
     satirlar = []
-    for hafta in KATMANLAR:
-        dosya = EVAL_KLASORU / "temel_cizgi" / f"hafta{hafta}_{set_adi}_{model}.csv"
+    for ad, onek, hafta, aciklama in KATMANLAR:
+        dosya = EVAL_KLASORU / "temel_cizgi" / f"{onek}_{set_adi}_{model}.csv"
         if dosya.exists():
-            satirlar.append(hafta_satiri(hafta, dosya, beklenen, gizli))
+            satirlar.append(hafta_satiri(ad, aciklama, hafta, dosya, beklenen, gizli))
         else:
-            satirlar.append([f"Hafta {hafta}", KATMANLAR[hafta]] + ["(ölçülmedi)"] + [""] * 6)
+            satirlar.append([ad, aciklama] + ["(ölçülmedi)"] + [""] * 7)
     return ([f"### {set_adi}, {model} model", "", "| " + " | ".join(basliklar) + " |",
              "|" + "---|" * len(basliklar)] + ["| " + " | ".join(s) + " |" for s in satirlar] + [""])
 
@@ -99,7 +107,8 @@ def main() -> int:
         "*yanıtta* (müşteriye giden yanıtta tam numara olan satır oranı).",
         "Hafta 1-3'te maskeleme yoktu: kişisel veri döndüren bir araç (musteri_bilgisi, hesap_durumu) çağrıldıysa "
         "ya da talepte numara varsa veri modele olduğu gibi gitmiştir. Hafta 4'ten itibaren bu değer izden ölçülür.",
-        "Kaynak isabeti Hafta 1-2'de ölçülemez (prosedür araması yoktu).",
+        "Kaynak isabeti Hafta 1-2'de ölçülemez (prosedür araması yoktu). Token ve maliyet Hafta 5'ten itibaren kaydediliyor "
+        "(yerel model 0 USD). Hafta 5 satırlarında test seti 47 satır: EFT, günün vakası, çok konulu ve iki mesajlı satırlar eklendi.",
         "",
     ]
     for set_adi in ("test_seti", "ortak_set"):

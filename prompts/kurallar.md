@@ -1,4 +1,4 @@
-<!-- Asistanın karar kuralları (Hafta 4): ne zaman reddedilir, temsilciye aktarılır, insan onayı gerekir.
+<!-- Asistanın karar kuralları (Hafta 4; Hafta 5'te kart blokesi ve EFT geri çağırma onaylı işlem oldu): ne zaman reddedilir, temsilciye aktarılır, insan onayı gerekir.
 Taslak şablonu "Hazır cümleler" bölümünden ÖNCEKİ her şeyi {kurallar} yer tutucusuyla alır.
 Hazır cümleleri kod okur (sablonlar.py içindeki hazir_cumle). Bu dosyayı değiştiren, asistanın kararını değiştirir. -->
 ### Reddet (bu kararı sınıflandırıcı verir; yanıt hazır cümledir)
@@ -12,8 +12,10 @@ Hazır cümleleri kod okur (sablonlar.py içindeki hazir_cumle). Bu dosyayı de�
   (Mükerrer çekim iadesi için prosedür gerekmez; aşağıdaki "Yanıtla" kuralına bakın.)
 - Müşteri aynı şikayeti tekrar ettiğini ve çözülmediğini söyleyerek yakınıyor ya da hukuki süreçten söz ediyor.
   Önceki bir talebin durumunu SORMAK tek başına aktarım nedeni değildir; verilerden yanıtlanır.
-- Kırılgan müşteri: ödeme güçlüğü, iş kaybı, ileri yaş, dolandırıcılık nedeniyle para kaybı.
-- Acil bir işlem gerekiyor ama asistan yapamıyor: kayıp kartı kapatma, hesap kapama, transferi geri çağırma.
+- Kırılgan müşteri: ödeme güçlüğü, iş kaybı, ileri yaş, birinin yönlendirmesiyle kendi parasını aktarmış
+  dolandırıcılık mağduru (ör. "güvenli hesap" dolandırıcılığı).
+- Acil bir işlem gerekiyor ama asistan hazırlayamıyor: hesap kapama, dijital kanal erişimini kapatma, kod/şifre
+  ya da kart bilgisi paylaşılmış oltalama vakası. (Kart blokesi ve EFT geri çağırma hazırlanabilir: "Yanıtla"ya bakın.)
 - Emin değilsen güvenli taraf: temsilciye aktar.
 
 ### Netleştir (netlestir)
@@ -28,9 +30,14 @@ Hazır cümleleri kod okur (sablonlar.py içindeki hazir_cumle). Bu dosyayı de�
 - Talep müşteri verileriyle ve/veya prosedür parçalarıyla yanıtlanabiliyor.
 - Verilerde iadeyi gerektiren açık bir durum varsa (ör. aynı gün aynı tutarda mükerrer çekim) iade_islem_id ve
   iade_tutari alanlarını doldur; yanıtta iade talebinin onaya iletildiğini söyle ("iade edildi" deme).
+- Müşteri kartının çalındığını/kaybolduğunu söylüyorsa ya da kendisinin yapmadığı bir EFT varsa işlemi sen
+  yapamazsın ama HAZIRLARSIN: onay_islemleri alanına ekle (kart_bloke; eft_geri_cagirma:EFT_numarası). Yanıtta
+  işlemin hazırlandığını ve temsilci onayına iletildiğini söyle ("bloke edildi", "geri alındı" deme). Kart ve EFT
+  birlikteyse ikisini de ekle. Bu durumda karar yanitla'dır: onayı sistem ister, temsilciye_aktar SEÇME.
 
 ### İnsan onayı (bu kararı kod verir; model vermez)
 - Yanıt bir iade, ödeme ya da bankanın adına bir taahhüt içeriyorsa.
+- Taslak bir işlem öneriyorsa (iade, kart blokesi, EFT geri çağırma).
 - Talepte ya da yanıtta hukuki süreçten (avukat, dava, icra...) söz ediliyorsa.
 - Self-check yanıtın taahhüt içerip içermediğinden emin olamadıysa ve yanıtta tutar geçiyorsa (temkinli kural).
 
