@@ -21,3 +21,6 @@ data/indeks/
 
 # Claude Code proje talimatları (yerel kalır, GitHub'a gitmez)
 CLAUDE.md
+
+# Hafta 5: final projesi alanlarının prosedür indeksi (her alan kendi klasöründe kurar)
+final/*/indeks/

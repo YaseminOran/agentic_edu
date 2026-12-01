@@ -49,6 +49,9 @@ def model_getir(tur: str = "yerel"):
             base_url=ayar("OLLAMA_URL"),
             temperature=0,     # sınıflandırmada tekrarlanabilir sonuç istiyoruz
             reasoning=False,   # qwen3.5'in "düşünme" modunu kapatır; Hafta 1 için hızlı yanıt yeterli
+            # Hafta 5: bağlam penceresi. Ollama varsayılanı 4096 token; taslak ve self-check istemi bunu aşınca model
+            # çıktısı yarıda kesiliyor ve "XML syntax error ... unexpected EOF" ile "taslak üretilemedi" oluyordu.
+            num_ctx=int(os.getenv("OLLAMA_NUM_CTX", "8192")),
         )
 
     if tur in ("bulut", "guclu"):

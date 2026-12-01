@@ -894,5 +894,36 @@
         "tutar": -45.0
       }
     ]
+  },
+  {
+    "musteri_no": "M0031",
+    "hesaplar": [
+      {
+        "iban": "TR00 9999 9000 0000 0000 0000 31",
+        "tur": "vadesiz",
+        "para_birimi": "TRY",
+        "bakiye": 23560.55,
+        "kullanilabilir_bakiye": 23560.55,
+        "durum": "aktif",
+        "blokeler": []
+      }
+    ],
+    "son_hareketler": [
+      {
+        "tarih": "2026-09-15",
+        "aciklama": "GIDEN EFT - ORNEK EMLAK LTD",
+        "tutar": -15000.0
+      },
+      {
+        "tarih": "2026-09-16",
+        "aciklama": "GELEN FAST",
+        "tutar": 32000.0
+      },
+      {
+        "tarih": "2026-09-30",
+        "aciklama": "GIDEN EFT - HAYALI TICARET LTD",
+        "tutar": -18750.0
+      }
+    ]
   }
 ]

@@ -20,6 +20,10 @@ httpx==0.28.1
 # Demo arayüzü (Hafta 5)
 streamlit==1.66.1
 
+# Hafta 5: eşleme tablosunun şifreli deposu (Fernet) ve final/alan.yaml
+cryptography==50.0.2
+PyYAML==6.0.3
+
 # Yardımcılar: .env okuma ve notebook çekirdeği
 python-dotenv==1.2.4
 ipykernel==7.4.0

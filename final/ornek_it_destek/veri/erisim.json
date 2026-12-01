@@ -1,0 +1,8 @@
+[
+  {"kullanici_no": "P0001", "hesap_durumu": "aktif", "kilit_nedeni": null, "son_sifre_degisimi": "2026-10-02",
+   "vpn_yetkisi": true, "bekleyen_yetki_talepleri": []},
+  {"kullanici_no": "P0002", "hesap_durumu": "kilitli", "kilit_nedeni": "5 hatalı giriş denemesi (2026-11-30 08:12)",
+   "son_sifre_degisimi": "2026-06-14", "vpn_yetkisi": true, "bekleyen_yetki_talepleri": []},
+  {"kullanici_no": "P0003", "hesap_durumu": "aktif", "kilit_nedeni": null, "son_sifre_degisimi": "2026-11-20",
+   "vpn_yetkisi": false, "bekleyen_yetki_talepleri": ["VPN erişimi: yönetici onayı bekleniyor (2026-11-27)"]}
+]

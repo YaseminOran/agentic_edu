@@ -1,11 +1,19 @@
 """Kişisel veri maskeleme katmanı (Hafta 4): modele giden HER metin takma adla gider, müşteriye giden yanıt
 güvenli gösterime çevrilir. Akış: gerçek değer -> [KART_1] (modele) -> "0007 ile biten kartınız" (müşteriye).
-Gerçek değer ile takma ad eşleşmesi sadece bu dosyadaki bellek tablosunda durur; loga, ize ve modele gitmez.
+Gerçek değer ile takma ad eşleşmesi loga, ize ve modele gitmez.
+Hafta 5: eşleme tablosu süreç kapanınca kaybolmasın diye ŞİFRELİ ve SÜRESİ DOLAN (TTL) yerel bir depoya da yazılır
+(logs/maske_deposu.sqlite). Anahtar .env'deki MASKE_ANAHTARI; yoksa tablo Hafta 4'teki gibi sadece bellekte kalır.
 """
 
+import json
+import os
 import re
+import sqlite3
+import time
 from contextlib import contextmanager
 from contextvars import ContextVar
+
+from asistan.ayarlar import PROJE_KOKU
 
 # ---------------------------------------------------------------------------
 # 1) Kişisel veri kalıpları (sırası önemli: IBAN içindeki rakamlar kart sanılmasın)
@@ -43,7 +51,7 @@ def maskele(metin: str) -> str:
 # 2) Eşleme tablosu: bir talebin (oturumun) bellekteki kasası
 # ---------------------------------------------------------------------------
 
-# {oturum_id: tablo}. Sadece bellekte; insan onayı sonradan gelince aynı oturumun tablosu yine bulunur.
+# {oturum_id: tablo}. Bellekteki kopya; insan onayı sonradan gelince aynı oturumun tablosu yine bulunur.
 _TABLOLAR: dict[str, dict] = {}
 _AKTIF_TABLO: ContextVar[dict | None] = ContextVar("aktif_maske_tablosu", default=None)
 
@@ -57,16 +65,71 @@ def yeni_tablo() -> dict:
     return {"takma": {}, "gosterim": {}, "kisa": {}, "sayac": {}, "adlar": []}
 
 
+# ---------------------------------------------------------------------------
+# Hafta 5: şifreli, süresi dolan depo. Satırda sadece oturum_id, şifreli tablo ve son kullanma zamanı var.
+# Şifre çözülmeden tablo okunamaz; süresi dolan satır silinir ve o oturumun takma adları geri çevrilemez.
+# ---------------------------------------------------------------------------
+
+DEPO_DOSYASI = PROJE_KOKU / "logs" / "maske_deposu.sqlite"
+
+
+def depo_ayarlari() -> tuple:
+    """(Fernet nesnesi ya da None, TTL saniye). Anahtar yoksa None: depo kullanılmaz, tablo sadece bellekte."""
+    anahtar = os.getenv("MASKE_ANAHTARI", "").strip()
+    ttl = int(os.getenv("MASKE_TTL_DK", "30")) * 60
+    if not anahtar:
+        return None, ttl
+    from cryptography.fernet import Fernet  # simetrik şifreleme (AES + bütünlük kontrolü)
+    return Fernet(anahtar.encode()), ttl
+
+
+def _depo() -> sqlite3.Connection:
+    DEPO_DOSYASI.parent.mkdir(parents=True, exist_ok=True)
+    baglanti = sqlite3.connect(DEPO_DOSYASI)
+    baglanti.execute("CREATE TABLE IF NOT EXISTS tablolar (oturum_id TEXT PRIMARY KEY, sifreli BLOB, son_kullanma REAL)")
+    baglanti.execute("DELETE FROM tablolar WHERE son_kullanma < ?", (time.time(),))  # süresi dolanları sil
+    return baglanti
+
+
+def depodan_oku(oturum_id: str) -> dict | None:
+    """Oturumun tablosunu depodan okur ve şifresini çözer. Yoksa, süresi dolduysa ya da anahtar yoksa None."""
+    fernet, ttl = depo_ayarlari()
+    if fernet is None:
+        return None
+    with _depo() as baglanti:
+        satir = baglanti.execute("SELECT sifreli FROM tablolar WHERE oturum_id = ?", (oturum_id,)).fetchone()
+    if satir is None:
+        return None
+    from cryptography.fernet import InvalidToken
+    try:  # ttl: Fernet şifreli metnin içindeki zamanı da kontrol eder (ikinci güvenlik)
+        return json.loads(fernet.decrypt(satir[0], ttl=ttl))
+    except InvalidToken:  # anahtar değişmiş ya da süre dolmuş
+        return None
+
+
+def depoya_yaz(oturum_id: str, tablo: dict) -> None:
+    """Tabloyu şifreleyip depoya yazar; her yazışta süre yeniden başlar (oturum kullanıldıkça yaşar)."""
+    fernet, ttl = depo_ayarlari()
+    if fernet is None:
+        return
+    sifreli = fernet.encrypt(json.dumps(tablo, ensure_ascii=False).encode())
+    with _depo() as baglanti:
+        baglanti.execute("INSERT OR REPLACE INTO tablolar VALUES (?, ?, ?)", (oturum_id, sifreli, time.time() + ttl))
+
+
 @contextmanager
 def maske_oturumu(oturum_id: str):
     """`with maske_oturumu(oturum_id): ...` bloğundaki maskeleme bu oturumun tablosunu kullanır.
-    Aynı oturum tekrar açılırsa (netleştirme turu, insan onayı) aynı tablo devam eder."""
-    tablo = _TABLOLAR.setdefault(oturum_id, yeni_tablo())
+    Aynı oturum tekrar açılırsa (netleştirme turu, insan onayı) aynı tablo devam eder: önce bellekte,
+    yoksa şifreli depoda aranır (Hafta 5: süreç yeniden başlasa da). Blok bitince tablo depoya yazılır."""
+    tablo = _TABLOLAR.get(oturum_id) or depodan_oku(oturum_id) or yeni_tablo()
+    _TABLOLAR[oturum_id] = tablo
     jeton = _AKTIF_TABLO.set(tablo)
     try:
         yield tablo
     finally:
         _AKTIF_TABLO.reset(jeton)
+        depoya_yaz(oturum_id, tablo)
 
 
 def aktif_tablo() -> dict:

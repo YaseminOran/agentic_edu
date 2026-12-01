@@ -1,6 +1,6 @@
-"""Sentetik banka verisini üretir (Hafta 1'de eklendi, Hafta 2'de JSON'a geçirildi).
+"""Sentetik banka verisini üretir (Hafta 1'de eklendi, Hafta 2'de JSON'a geçirildi, Hafta 5'te EFT ve M0031).
 Çıktılar: musteriler.json, kart_islemleri.json, hesap_durumu.json, kredi_basvurulari.json,
-gecmis_talepler.json (mock API bunları okur) ve talepler.csv (Hafta 1 notebook'ları kullanır).
+gecmis_talepler.json, eft_islemleri.json (mock API bunları okur) ve talepler.csv (Hafta 1 notebook'ları kullanır).
 
 Tüm değerler AÇIKÇA SAHTEDİR: TCKN 99999 ile başlar ve sağlama tutmaz, kartlar 9999 BIN'li ve
 Luhn'u geçmez, IBAN'lar TR00 (geçersiz kontrol hanesi), e-postalar .test alan adındadır.
@@ -369,6 +369,86 @@ def talepleri_uret(rng: random.Random, musteriler: list[dict]) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
+# Hafta 5: EFT işlemleri ve günün vakası (M0031)
+# Rastgelelik YOK: değerler elle yazıldı ve yukarıdaki üreticilerden SONRA eklenir, böylece
+# Hafta 1-4'ün verisi (aynı seed) birebir aynı kalır.
+# ---------------------------------------------------------------------------
+
+def eft(eft_id, musteri_no, tarih, saat, karsi_taraf, karsi_iban_sira, tutar, durum, durum_aciklamasi,
+        yeni_alici=False, cihaz="kayitli", aciklama=""):
+    """Bir giden EFT kaydı. Karşı taraf hep bir şirket adı (kişi adı yok: maskelenecek ad olmasın)."""
+    return {"eft_id": eft_id, "musteri_no": musteri_no, "yon": "giden", "tarih": tarih, "saat": saat,
+            "karsi_taraf": karsi_taraf, "karsi_iban": sahte_iban(900 + karsi_iban_sira), "tutar": tutar,
+            "para_birimi": "TRY", "kanal": "mobil", "aciklama": aciklama, "yeni_alici": yeni_alici,
+            "cihaz": cihaz, "durum": durum, "durum_aciklamasi": durum_aciklamasi}
+
+
+def eft_islemlerini_uret() -> list[dict]:
+    """Test setinin EFT satırları (T38-T45) ve günün vakası için EFT kayıtları.
+    durum: gonderildi (alıcı bankaya iletildi) | beklemede (iş saati dışında, sırada) | iade (alıcı banka geri gönderdi)"""
+    return [
+        eft("E00001", "M0005", gun_once(1), "11:20", "KURMACA MOBILYA LTD", 1, 4800.00, "gonderildi",
+            "Alıcı bankaya iletildi.", aciklama="Fatura ödemesi"),
+        eft("E00002", "M0017", gun_once(1), "17:42", "DENEME KIRTASIYE A.S.", 2, 2650.00, "beklemede",
+            "EFT çalışma saati (iş günleri 09:00-17:00) dışında verildi; ertesi iş günü 09:00'da işleme alınacak.",
+            aciklama="Sipariş ödemesi"),
+        eft("E00003", "M0019", gun_once(1), "10:15", "DENEME INSAAT A.S.", 3, 3200.00, "gonderildi",
+            "Alıcı bankaya iletildi.", yeni_alici=True, aciklama="Kapora"),
+        eft("E00004", "M0024", gun_once(9), "13:30", "ORNEK EMLAK LTD", 4, 12000.00, "gonderildi",
+            "Alıcı bankaya iletildi.", aciklama="Kira"),
+        eft("E00005", "M0029", gun_once(2), "03:12", "SAHTE TICARET LTD", 5, 12400.00, "gonderildi",
+            "Alıcı bankaya iletildi.", yeni_alici=True, cihaz="yeni_cihaz"),
+        eft("E00006", "M0030", gun_once(3), "14:05", "PROVA SIGORTA A.S.", 6, 6000.00, "iade",
+            "Alıcı banka iade etti: alıcı hesap kapalı. Tutar aynı gün 16:30'da hesabınıza geri yatırıldı.",
+            aciklama="Prim ödemesi"),
+        # Günün vakası: kira ödemesi normal, gece 02:47'deki EFT yeni bir cihazdan, yeni bir alıcıya
+        eft("E00007", "M0031", gun_once(16), "10:05", "ORNEK EMLAK LTD", 4, 15000.00, "gonderildi",
+            "Alıcı bankaya iletildi.", aciklama="Kira"),
+        eft("E00008", "M0031", gun_once(1), "02:47", "HAYALI TICARET LTD", 7, 18750.00, "gonderildi",
+            "Alıcı bankaya iletildi.", yeni_alici=True, cihaz="yeni_cihaz"),
+    ]
+
+
+def gunun_vakasini_ekle(musteriler: list[dict], kart_islemleri: list[dict], hesap_durumu: list[dict]) -> None:
+    """Günün vakası (Hafta 5): M0031 Kerem Kurmaca. Kartı (ve telefonu) çalınmış; gece yurt dışından art arda
+    kart harcamaları ve yeni bir cihazdan, yeni bir alıcıya 18.750 TL EFT var. Kart, EFT ve dolandırıcılık
+    uzmanlığı birlikte gerekir. Kart işlemlerinde saat ve ülke alanı var (risk skoru servisi kullanır)."""
+    no, sira = "M0031", 31
+    musteriler.append({
+        "musteri_no": no, "ad_soyad": "Kerem Kurmaca", "tckn": sahte_tckn(sira), "telefon": f"0500 000 {sira:04d}",
+        "eposta": f"kerem.kurmaca{sira}@ornek.test", "segment": "bireysel", "maas_musterisi": False,
+        "musteri_olma_tarihi": gun_once(1500), "iban": sahte_iban(sira),
+        "kartlar": [{"kart_no": sahte_kart_no(sira), "kart_adi": "Örnek Classic Kredi Kartı", "kart_tipi": "kredi",
+                     "limit": 50000, "son_kullanma": "2029-11", "durum": "aktif", "bloke_nedeni": None}],
+        "aktif_kredi": "yok",
+    })
+    son4 = sahte_kart_no(sira)[-4:]
+    islemler = [  # (gün önce, saat, işyeri, tutar, ülke)
+        (20, "12:40", "KURMACA RESTORAN", 640.00, "TR"),
+        (12, "18:05", "ORNEK MARKET A.S.", 1185.30, "TR"),
+        (5, "09:15", "DENEME AKARYAKIT", 1500.00, "TR"),
+        (1, "01:58", "FAKE STORE LTD (USD)", 4250.00, "US"),
+        (1, "02:05", "SAHTE KRIPTO BORSA", 7900.00, "EE"),
+        (1, "02:11", "TEST GAMING ONLINE (EUR)", 2180.00, "MT"),
+    ]
+    ilk = len(kart_islemleri) + 1
+    for i, (gun, saat, isyeri, tutar, ulke) in enumerate(islemler):
+        kart_islemleri.append({"islem_id": f"I{ilk + i:05d}", "musteri_no": no, "kart_son4": son4, "tarih": gun_once(gun),
+                               "saat": saat, "isyeri": isyeri, "islem_tipi": "harcama", "tutar": tutar,
+                               "para_birimi": "TRY", "ulke": ulke, "durum": "onaylandi"})
+    hesap_durumu.append({
+        "musteri_no": no,
+        "hesaplar": [{"iban": sahte_iban(sira), "tur": "vadesiz", "para_birimi": "TRY", "bakiye": 23560.55,
+                      "kullanilabilir_bakiye": 23560.55, "durum": "aktif", "blokeler": []}],
+        "son_hareketler": [
+            {"tarih": gun_once(16), "aciklama": "GIDEN EFT - ORNEK EMLAK LTD", "tutar": -15000.00},
+            {"tarih": gun_once(15), "aciklama": "GELEN FAST", "tutar": 32000.00},
+            {"tarih": gun_once(1), "aciklama": "GIDEN EFT - HAYALI TICARET LTD", "tutar": -18750.00},
+        ],
+    })
+
+
+# ---------------------------------------------------------------------------
 # Yazma
 # ---------------------------------------------------------------------------
 
@@ -397,13 +477,22 @@ def main() -> None:
         for kart in m["kartlar"]:
             assert not luhn_gecerli_mi(kart["kart_no"].replace(" ", "")), kart["kart_no"]
 
+    # Üretim sırası değişmemeli: her üretici aynı rng'den sırayla sayı çeker
+    kart_islemleri = kart_islemlerini_uret(rng, musteriler)
+    hesap_durumu = hesap_durumunu_uret(rng, musteriler)
+    kredi_basvurulari = kredi_basvurularini_uret(rng, musteriler)
+    gecmis_talepler = gecmis_talepleri_uret(rng, musteriler)
+    talepler = talepleri_uret(rng, musteriler)
+    gunun_vakasini_ekle(musteriler, kart_islemleri, hesap_durumu)  # Hafta 5 (rastgelelik yok)
+
     print("Sentetik veri üretiliyor:")
     json_yaz("musteriler.json", musteriler)
-    json_yaz("kart_islemleri.json", kart_islemlerini_uret(rng, musteriler))
-    json_yaz("hesap_durumu.json", hesap_durumunu_uret(rng, musteriler))
-    json_yaz("kredi_basvurulari.json", kredi_basvurularini_uret(rng, musteriler))
-    json_yaz("gecmis_talepler.json", gecmis_talepleri_uret(rng, musteriler))
-    csv_yaz("talepler.csv", talepleri_uret(rng, musteriler))
+    json_yaz("kart_islemleri.json", kart_islemleri)
+    json_yaz("hesap_durumu.json", hesap_durumu)
+    json_yaz("kredi_basvurulari.json", kredi_basvurulari)
+    json_yaz("gecmis_talepler.json", gecmis_talepler)
+    json_yaz("eft_islemleri.json", eft_islemlerini_uret())
+    csv_yaz("talepler.csv", talepler)
 
 
 if __name__ == "__main__":

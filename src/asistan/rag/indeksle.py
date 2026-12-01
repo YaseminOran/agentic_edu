@@ -20,7 +20,9 @@ import numpy as np
 from asistan.ayarlar import PROJE_KOKU, ayar, embedding_getir
 from asistan.kategoriler import KATEGORILER, PROSEDUR_KOKU
 
-INDEKS_KLASORU = PROJE_KOKU / "data" / "indeks"
+from asistan.alan import ALAN  # noqa: E402  (Hafta 5: final projesinde her alanın kendi indeksi var)
+
+INDEKS_KLASORU = ALAN["klasor"] / "indeks" if ALAN else PROJE_KOKU / "data" / "indeks"
 INDEKS_DOSYASI = INDEKS_KLASORU / "prosedurler.faiss"   # vektörler
 PARCA_DOSYASI = INDEKS_KLASORU / "parcalar.json"        # parça metinleri + metadata (vektörle aynı sırada)
 

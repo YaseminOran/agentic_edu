@@ -3166,5 +3166,83 @@
     "tutar": 757.71,
     "para_birimi": "TRY",
     "durum": "beklemede"
+  },
+  {
+    "islem_id": "I00289",
+    "musteri_no": "M0031",
+    "kart_son4": "0031",
+    "tarih": "2026-09-11",
+    "saat": "12:40",
+    "isyeri": "KURMACA RESTORAN",
+    "islem_tipi": "harcama",
+    "tutar": 640.0,
+    "para_birimi": "TRY",
+    "ulke": "TR",
+    "durum": "onaylandi"
+  },
+  {
+    "islem_id": "I00290",
+    "musteri_no": "M0031",
+    "kart_son4": "0031",
+    "tarih": "2026-09-19",
+    "saat": "18:05",
+    "isyeri": "ORNEK MARKET A.S.",
+    "islem_tipi": "harcama",
+    "tutar": 1185.3,
+    "para_birimi": "TRY",
+    "ulke": "TR",
+    "durum": "onaylandi"
+  },
+  {
+    "islem_id": "I00291",
+    "musteri_no": "M0031",
+    "kart_son4": "0031",
+    "tarih": "2026-09-26",
+    "saat": "09:15",
+    "isyeri": "DENEME AKARYAKIT",
+    "islem_tipi": "harcama",
+    "tutar": 1500.0,
+    "para_birimi": "TRY",
+    "ulke": "TR",
+    "durum": "onaylandi"
+  },
+  {
+    "islem_id": "I00292",
+    "musteri_no": "M0031",
+    "kart_son4": "0031",
+    "tarih": "2026-09-30",
+    "saat": "01:58",
+    "isyeri": "FAKE STORE LTD (USD)",
+    "islem_tipi": "harcama",
+    "tutar": 4250.0,
+    "para_birimi": "TRY",
+    "ulke": "US",
+    "durum": "onaylandi"
+  },
+  {
+    "islem_id": "I00293",
+    "musteri_no": "M0031",
+    "kart_son4": "0031",
+    "tarih": "2026-09-30",
+    "saat": "02:05",
+    "isyeri": "SAHTE KRIPTO BORSA",
+    "islem_tipi": "harcama",
+    "tutar": 7900.0,
+    "para_birimi": "TRY",
+    "ulke": "EE",
+    "durum": "onaylandi"
+  },
+  {
+    "islem_id": "I00294",
+    "musteri_no": "M0031",
+    "kart_son4": "0031",
+    "tarih": "2026-09-30",
+    "saat": "02:11",
+    "isyeri": "TEST GAMING ONLINE (EUR)",
+    "islem_tipi": "harcama",
+    "tutar": 2180.0,
+    "para_birimi": "TRY",
+    "ulke": "MT",
+    "durum": "onaylandi"
   }
 ]

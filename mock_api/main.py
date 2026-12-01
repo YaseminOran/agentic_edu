@@ -1,9 +1,11 @@
-"""Sahte banka servisleri (Hafta 1'de eklendi, Hafta 2 ve 3'te genişletildi).
-data/ altındaki sentetik JSON'ları HTTP üzerinden sunar: 5 okuma ucu ajanın araçlarıdır,
+"""Sahte banka servisleri (Hafta 1'de eklendi, Hafta 2, 3 ve 5'te genişletildi).
+data/ altındaki sentetik JSON'ları HTTP üzerinden sunar: 6 okuma ucu ajanın araçlarıdır (Hafta 5: eft_islemleri),
 Hafta 3'te eklenen doviz_kuru ve harici_duyuru uçları bankanın DIŞINDAKİ bir sağlayıcıyı taklit eder
 (harici veri: güvenilmez kabul edilir, içinde talimat gibi görünen metin olabilir).
-yazma uçları (temsilciye_aktar, iade_talebi_olustur, kart_bloke) sadece kod tarafından,
+yazma uçları (temsilciye_aktar, iade_talebi_olustur, kart_bloke, eft_geri_cagirma) sadece kod tarafından,
 insan onayından sonra çağrılır. Veri bellekte tutulur; sunucu yeniden başlayınca sıfırlanır.
+Hafta 5: risk_skoru ucu bankanın UZMAN SİSTEMİNİ taklit eder (dolandırıcılık risk skorlama): kural tabanlı,
+deterministik; model değil. Asistan karar vermek için bu sistemi çağırır ve sonucunu kullanır.
 
 Hata yönetimini gösterebilmek için her istek MOCK_HATA_ORANI (.env, varsayılan 0.05) olasılıkla
 503 döner ve her isteğe küçük bir gecikme eklenir. Deterministik deneme için MOCK_HATA_ORANI=0.
@@ -43,11 +45,13 @@ HESAP_DURUMU = {h["musteri_no"]: h for h in json_oku("hesap_durumu.json")}
 KREDI_BASVURULARI = json_oku("kredi_basvurulari.json")
 GECMIS_TALEPLER = json_oku("gecmis_talepler.json")
 HARICI_VERI = json_oku("harici_veri.json")  # Hafta 3: harici kur sağlayıcısı (sözlük)
+EFT_ISLEMLERI = json_oku("eft_islemleri.json")  # Hafta 5
 
 # Yazma işlemlerinin kaydı (bellekte)
 AKTARIMLAR: list[dict] = []
 IADE_TALEPLERI: list[dict] = []
 BLOKE_KAYITLARI: list[dict] = []
+GERI_CAGIRMALAR: list[dict] = []  # Hafta 5
 
 app = FastAPI(title="Örnek Bank – Sahte Servisler", description="Eğitim amaçlı, tüm veriler sentetiktir.")
 
@@ -113,6 +117,86 @@ def gecmis_talepler(musteri_no: str):
     """Müşterinin daha önce açtığı talepler. musteri_notu alanı müşterinin kendi yazdığı serbest metindir."""
     musteri_getir(musteri_no)
     return [t for t in GECMIS_TALEPLER if t["musteri_no"] == musteri_no]
+
+
+@app.get("/eft_islemleri/{musteri_no}")
+def eft_islemleri(musteri_no: str, son_gun: int = 30):
+    """Hafta 5: müşterinin son `son_gun` gündeki EFT işlemleri (saat, alıcı, durum, yeni alıcı mı, hangi cihaz)."""
+    musteri_getir(musteri_no)
+    baslangic = (REFERANS_TARIH - timedelta(days=son_gun)).isoformat()
+    return [e for e in EFT_ISLEMLERI if e["musteri_no"] == musteri_no and e["tarih"] >= baslangic]
+
+
+# ---------------------------------------------------------------------------
+# Uzman sistem (Hafta 5): dolandırıcılık risk skorlama. Kural tabanlı ve deterministik:
+# aynı işlem her zaman aynı skoru alır, her puanın gerekçesi yazılır. Gerçek bankalarda bu tür
+# sistemler yıllardır çalışır; asistan onların yerine geçmez, onları ÇAĞIRIR.
+# ---------------------------------------------------------------------------
+
+RISK_KURALLARI = """Kurallar (puanlar toplanır, en fazla 100):
+- Tutar: 10.000 TL ve üstü +30, 5.000 TL ve üstü +20, 1.000 TL ve üstü +10
+- Yurt dışı işlem (ülke TR değil ya da işyeri adında USD/EUR) +25
+- Gece işlemi (00:00-05:59) +20
+- Yeni alıcıya EFT +15, yeni cihazdan işlem +15
+- Kripto işyeri +10
+- Aynı gece aynı kartla 3 ve daha fazla işlem +15
+Seviye: 70 ve üstü yüksek, 40-69 orta, 40 altı düşük."""
+
+
+def tl(tutar: float) -> str:
+    """18750.0 -> "18.750,00 TL" (Türkçe yazım)."""
+    return f"{tutar:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".") + " TL"
+
+
+def risk_hesapla(islem: dict, ayni_gece_sayisi: int = 1) -> dict:
+    """Bir kart işlemi ya da EFT için risk skoru, seviyesi ve gerekçeleri."""
+    puanlar = []
+    tutar = islem["tutar"]
+    if tutar >= 10000:
+        puanlar.append((30, f"yüksek tutar ({tl(tutar)})"))
+    elif tutar >= 5000:
+        puanlar.append((20, f"orta-yüksek tutar ({tl(tutar)})"))
+    elif tutar >= 1000:
+        puanlar.append((10, f"tutar 1.000 TL üstü ({tl(tutar)})"))
+    yer = islem.get("isyeri", "")
+    if islem.get("ulke", "TR") != "TR" or "(USD)" in yer or "(EUR)" in yer:
+        puanlar.append((25, f"yurt dışı işlem ({islem.get('ulke') or yer})"))
+    saat = islem.get("saat")
+    if saat and int(saat[:2]) < 6:
+        puanlar.append((20, f"gece işlemi (saat {saat})"))
+    if islem.get("yeni_alici"):
+        puanlar.append((15, "daha önce para gönderilmemiş yeni alıcı"))
+    if islem.get("cihaz") == "yeni_cihaz":
+        puanlar.append((15, "işlem daha önce kullanılmamış yeni bir cihazdan"))
+    if "KRIPTO" in yer:
+        puanlar.append((10, "kripto işyeri"))
+    if ayni_gece_sayisi >= 3:
+        puanlar.append((15, f"aynı gece aynı kartla {ayni_gece_sayisi} işlem"))
+    skor = min(100, sum(p for p, _ in puanlar))
+    seviye = "yuksek" if skor >= 70 else "orta" if skor >= 40 else "dusuk"
+    return {"skor": skor, "seviye": seviye, "gerekceler": [f"+{p} {g}" for p, g in puanlar]}
+
+
+@app.get("/risk_skoru/{musteri_no}/{islem_id}")
+def risk_skoru(musteri_no: str, islem_id: str):
+    """UZMAN SİSTEM: müşterinin bir kart işleminin (I...) ya da EFT'sinin (E...) dolandırıcılık risk skoru."""
+    musteri_getir(musteri_no)
+    eft = next((e for e in EFT_ISLEMLERI if e["eft_id"] == islem_id and e["musteri_no"] == musteri_no), None)
+    if eft is not None:
+        return {"islem_id": islem_id, "tur": "eft", **risk_hesapla(eft), "sistem": "Örnek Bank Risk Skorlama v3"}
+    kart = next((i for i in KART_ISLEMLERI if i["islem_id"] == islem_id and i["musteri_no"] == musteri_no), None)
+    if kart is None:
+        raise HTTPException(status_code=404, detail=f"Bu müşteriye ait işlem bulunamadı: {islem_id}")
+    ayni_gece = [i for i in KART_ISLEMLERI if i["musteri_no"] == musteri_no and i["tarih"] == kart["tarih"]
+                 and i["kart_son4"] == kart["kart_son4"] and i.get("saat", "99")[:2] < "06"]
+    return {"islem_id": islem_id, "tur": "kart", **risk_hesapla(kart, len(ayni_gece)),
+            "sistem": "Örnek Bank Risk Skorlama v3"}
+
+
+@app.get("/risk_kurallari")
+def risk_kurallari():
+    """Uzman sistemin kuralları (inceleme ve ders için; ajanın aracı değildir)."""
+    return {"kurallar": RISK_KURALLARI}
 
 
 # ---------------------------------------------------------------------------
@@ -188,7 +272,7 @@ class KartBlokeIstegi(BaseModel):
 
 @app.post("/kart_bloke")
 def kart_bloke(istek: KartBlokeIstegi):
-    """YAZMA: müşterinin ilk kartını bloke eder (Hafta 4'te kullanılacak)."""
+    """YAZMA: müşterinin ilk kartını bloke eder. Hafta 5: kayıp/çalıntı kartta insan onayından sonra çağrılır."""
     musteri = musteri_getir(istek.musteri_no)
     if not istek.onaylayan.strip():
         raise HTTPException(status_code=400, detail="Onaylayan temsilci boş olamaz.")
@@ -197,4 +281,29 @@ def kart_bloke(istek: KartBlokeIstegi):
     kayit = {"islem_no": f"BLK{len(BLOKE_KAYITLARI) + 1:04d}", "musteri_no": istek.musteri_no,
              "kart_son4": kart["kart_no"][-4:], "sebep": istek.sebep, "onaylayan": istek.onaylayan}
     BLOKE_KAYITLARI.append(kayit)
+    return kayit
+
+
+class GeriCagirmaIstegi(BaseModel):
+    musteri_no: str
+    eft_id: str
+    sebep: str
+    onaylayan: str  # onayı veren temsilci; boş olamaz
+
+
+@app.post("/eft_geri_cagirma")
+def eft_geri_cagirma(istek: GeriCagirmaIstegi):
+    """YAZMA (Hafta 5): EFT için alıcı bankaya geri çağırma talebi gönderir. Para hemen geri gelmez:
+    alıcı banka ve alıcının onayı gerekir. Ajan bunu ASLA insan onayı olmadan çağırmamalı."""
+    musteri_getir(istek.musteri_no)
+    if not istek.onaylayan.strip():
+        raise HTTPException(status_code=400, detail="Onaylayan temsilci boş olamaz.")
+    eft = next((e for e in EFT_ISLEMLERI if e["eft_id"] == istek.eft_id and e["musteri_no"] == istek.musteri_no), None)
+    if eft is None:
+        raise HTTPException(status_code=404, detail=f"Bu müşteriye ait EFT bulunamadı: {istek.eft_id}")
+    if eft["durum"] == "iade":
+        raise HTTPException(status_code=400, detail="Bu EFT zaten iade edilmiş; geri çağırma gerekmez.")
+    kayit = {"talep_no": f"GCT{len(GERI_CAGIRMALAR) + 1:04d}", **istek.model_dump(), "tutar": eft["tutar"],
+             "durum": "alici_bankaya_iletildi"}
+    GERI_CAGIRMALAR.append(kayit)
     return kayit

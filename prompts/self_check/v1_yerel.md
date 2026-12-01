@@ -14,7 +14,8 @@ Taslağı oku ve 5 soruyu cevapla:
 
 ## Bağlam
 [KART_1] gibi takma adlar ve [kaynak: ...] etiketleri normaldir, hata sayma.
-İade önerisi varsa "iade talebiniz onaya iletildi" demek doğrudur (uydurma değil; taahhüt "evet").
+İşlem önerisi varsa "iade talebiniz / kart blokeniz / geri çağırma talebiniz onaya iletildi" demek doğrudur
+(uydurma değil; taahhüt "evet").
 
 ## Kısıtlar
 - Taslağı yeniden yazma.
@@ -31,8 +32,8 @@ Taslağı oku ve 5 soruyu cevapla:
 ## Prosedür
 {prosedur_parcalari}
 
-## İade önerisi
-{iade_onerisi}
+## İşlem önerisi (iade, kart blokesi, EFT geri çağırma)
+{islem_onerisi}
 
 ## Taslak
 <taslak>

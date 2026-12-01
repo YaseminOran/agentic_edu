@@ -1,6 +1,7 @@
-"""Asistanın uçtan uca komut satırı demosu (Hafta 4, adım 10). Tek komut:  python demo.py  [--model bulut]
+"""Asistanın uçtan uca komut satırı demosu (Hafta 4, adım 10; Hafta 5'te çok ajan seçeneği).
+Tek komut:  python demo.py  [--model bulut] [--mod cok]
 Talebi ve müşteri numarasını yazarsınız; adımlar, kaynaklar ve yanıt okunur biçimde görünür. İnsan onayı
-gerektiğinde terminalde evet/hayır sorulur. Hafta 5'te bunun yerine Streamlit arayüzü gelecek.
+gerektiğinde terminalde evet/hayır sorulur. Arayüzlü hali: streamlit run app.py
 """
 
 import argparse
@@ -11,8 +12,8 @@ sys.path.insert(0, str(Path(__file__).parent / "src"))  # "import asistan" için
 
 from asistan import cevapla, onayla  # noqa: E402
 
-ORNEK_TALEP = "Kartımdan aidat iki kez kesildi"
-ORNEK_MUSTERI = "M0007"
+ORNEK_TALEP = "Kartım çalındı, hesabımdan da tanımadığım bir EFT çıkmış. Ne yapmalıyım?"  # Hafta 5: günün vakası
+ORNEK_MUSTERI = "M0031"
 CIZGI = "─" * 70
 
 
@@ -23,7 +24,11 @@ def goster(sonuc: dict) -> None:
         print(f"  {i:>2}. {adim[:160]}")
     print(f"\nKAYNAKLAR  {', '.join(sonuc['kaynaklar']) or '-'}")
     print(f"KARAR      {sonuc['kategori']} / {sonuc['davranis']}"
-          f"   araçlar: {', '.join(sonuc['kullanilan_araclar']) or '-'}")
+          f"   araçlar: {', '.join(sonuc['kullanilan_araclar']) or '-'}"
+          + (f"   uzmanlar: {', '.join(sonuc['uzmanlar'])}" if sonuc.get("uzmanlar") else ""))
+    if sonuc.get("islem_onerileri"):
+        print("ÖNERİLEN İŞLEMLER (onay bekliyor)  "
+              + ", ".join(o["islem"] + (f" {o['kayit_no']}" if o["kayit_no"] else "") for o in sonuc["islem_onerileri"]))
     print(f"\nMÜŞTERİYE GİDEN YANIT\n  {sonuc['yanit'].replace(chr(10), chr(10) + '  ')}\n{CIZGI}")
 
 
@@ -46,9 +51,10 @@ def insan_onayi_iste(sonuc: dict) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Asistanı terminalde dene")
     parser.add_argument("--model", default="yerel", choices=["yerel", "bulut", "guclu"])
+    parser.add_argument("--mod", default="tek", choices=["tek", "cok"], help="tek ajan ya da çok ajan (Hafta 5)")
     args = parser.parse_args()
 
-    print(f"Örnek Bank müşteri asistanı (model: {args.model}). Çıkmak için talep yerine q yazın.")
+    print(f"Örnek Bank müşteri asistanı (model: {args.model}, mod: {args.mod}). Çıkmak için talep yerine q yazın.")
     while True:
         try:
             talep = input(f"\nTalep [{ORNEK_TALEP}]: ").strip() or ORNEK_TALEP
@@ -56,7 +62,7 @@ def main() -> int:
                 return 0
             musteri_no = input(f"Müşteri no [{ORNEK_MUSTERI}]: ").strip().upper() or ORNEK_MUSTERI
 
-            sonuc = cevapla(talep, musteri_no, model_turu=args.model)
+            sonuc = cevapla(talep, musteri_no, model_turu=args.model, mod=args.mod)
             goster(sonuc)
             if sonuc["onay_bekliyor"]:
                 sonuc = insan_onayi_iste(sonuc)
@@ -64,7 +70,7 @@ def main() -> int:
             elif sonuc["davranis"] == "netlestir":  # aynı oturumda müşteri cevap verir
                 ek = input("\nMüşterinin cevabı (boş = geç): ").strip()
                 if ek:
-                    goster(cevapla(ek, musteri_no, model_turu=args.model, oturum_id=sonuc["oturum_id"]))
+                    goster(cevapla(ek, musteri_no, model_turu=args.model, oturum_id=sonuc["oturum_id"], mod=args.mod))
         except (EOFError, KeyboardInterrupt):
             print()
             return 0
