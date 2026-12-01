@@ -48,21 +48,16 @@ KATEGORILER = {
         "prosedur_klasoru": PROSEDUR_KOKU / "kredi",
         "onayli_islemler": [],
     },
-    # TODO (Lab 2): EFT uzmanını (dördüncü kategori) ekleyin. Veri (data/eft_islemleri.json), mock API uçları,
-    # araçlar (araclar.py: eft_islemleri, risk_skoru, eft_geri_cagirma_talebi) ve prosedürler (data/prosedurler/eft/)
-    # HAZIR. Eksik olan sadece bu yapılandırma. Kod değişmeyecek: sınıflandırıcı, planlayıcı, RAG ve eval bu sözlüğü okur.
-    #   1) Aşağıdaki bloğun başındaki "# " işaretlerini kaldırın.
-    #   2) "araclar" listesini tamamlayın: EFT uzmanı hangi araçlara ihtiyaç duyar? (ipucu: araclar.py, Hafta 5 araçları)
-    #   3) Prosedür indeksini yeniden kurun:  PYTHONPATH=src python -m asistan.rag.indeksle --chunk 400 --ortusme 50
-    #   4) Ölçün:  python eval/calistir.py --id T38,T39,T40,T41,T42,T43 --model bulut --mod cok
-    # "eft": {
-    #     "aciklama": "EFT işlemleri: müşterinin gönderdiği belirli bir EFT'nin durumu (ulaştı mı, neden beklemede, "
-    #                 "neden iade oldu), yanlış IBAN'a gönderilen EFT, müşterinin yapmadığı/tanımadığı EFT ve geri "
-    #                 "çağırma, EFT saatleri, ücretleri ve limitleri.",
-    #     "araclar": ["prosedur_ara"],  # TODO (Lab 2): EFT'leri getiren araç ve uzman sistem (risk skoru) eksik
-    #     "prosedur_klasoru": PROSEDUR_KOKU / "eft",
-    #     "onayli_islemler": ["eft_geri_cagirma"],
-    # },
+    # Hafta 5: dördüncü kategori. Kod değişmedi: yapılandırma + veri (data/eft_islemleri.json) + araç
+    # (eft_islemleri, risk_skoru) + prosedür (data/prosedurler/eft/) eklendi.
+    "eft": {
+        "aciklama": "EFT işlemleri: müşterinin gönderdiği belirli bir EFT'nin durumu (ulaştı mı, neden beklemede, "
+                    "neden iade oldu), yanlış IBAN'a gönderilen EFT, müşterinin yapmadığı/tanımadığı EFT ve geri "
+                    "çağırma, EFT saatleri, ücretleri ve limitleri.",
+        "araclar": ["eft_islemleri", "risk_skoru", "prosedur_ara"],
+        "prosedur_klasoru": PROSEDUR_KOKU / "eft",
+        "onayli_islemler": ["eft_geri_cagirma"],
+    },
 }
 
 # Ajana GİTMEYEN kategoriler: araç çağrılmaz, hazır yanıt döner.
