@@ -1,5 +1,6 @@
 # Alan tanımı ŞABLONU (Hafta 5, Lab 3). Bu klasörü kopyalayın:  cp -r final/sablon final/benim_alanim
 # Sonra <...> ile işaretli yerleri doldurun. Örnek: final/ornek_it_destek/alan.yaml
+# Denetlemek için (model çağırmaz):  python final/alan_kontrol.py final/benim_alanim/alan.yaml
 # Bütün yollar bu dosyanın bulunduğu klasöre göredir. GERÇEK VERİ KULLANMAYIN: her şey sentetik.
 
 ad: <kisa_ad>                        # ör. it_destek (ASCII, boşluksuz)

@@ -129,15 +129,17 @@ def indeksle(boyut: int = 400, ortusme: int = 50) -> list[dict]:
                 raise ValueError(f"{yol}: metadata kategorisi klasörle uyuşmuyor")
             parcalar += dokuman_parcalari
 
-    # Vektörleri birim uzunluğa getirip iç çarpım (IP) indeksi kullanıyoruz: iç çarpım = kosinüs benzerliği.
-    # Skor 1'e yaklaştıkça anlam yakın; ~0 ilgisiz.
-    vektorler = np.array(embedding_getir().embed_documents([embedding_metni(p) for p in parcalar]), dtype="float32")
-    faiss.normalize_L2(vektorler)
-    indeks = faiss.IndexFlatIP(vektorler.shape[1])  # "Flat": her sorguda tüm vektörlere bakar; küçük veri için ideal
-    indeks.add(vektorler)
-
     INDEKS_KLASORU.mkdir(parents=True, exist_ok=True)
-    faiss.write_index(indeks, str(INDEKS_DOSYASI))
+    if parcalar:
+        # Vektörleri birim uzunluğa getirip iç çarpım (IP) indeksi kullanıyoruz: iç çarpım = kosinüs benzerliği.
+        # Skor 1'e yaklaştıkça anlam yakın; ~0 ilgisiz.
+        vektorler = np.array(embedding_getir().embed_documents([embedding_metni(p) for p in parcalar]), dtype="float32")
+        faiss.normalize_L2(vektorler)
+        indeks = faiss.IndexFlatIP(vektorler.shape[1])  # "Flat": her sorguda tüm vektörlere bakar; küçük veri için ideal
+        indeks.add(vektorler)
+        faiss.write_index(indeks, str(INDEKS_DOSYASI))
+    else:  # Hafta 5 (final projesi): prosedürü olmayan bir alan da çalışır; arama "ilgili parça yok" döner
+        INDEKS_DOSYASI.unlink(missing_ok=True)
     PARCA_DOSYASI.write_text(json.dumps({
         "embed_model": ayar("EMBED_MODEL"), "chunk": boyut, "ortusme": ortusme,
         "olusturma": datetime.now().isoformat(timespec="seconds"), "parcalar": parcalar,
@@ -152,6 +154,9 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     parcalar = indeksle(args.chunk, args.ortusme)
+    if not parcalar:
+        print(f"Prosedür dokümanı yok ({PROSEDUR_KOKU.relative_to(PROJE_KOKU)}/): indeks boş kuruldu. Asistan çalışır; prosedür araması "
+              "'ilgili parça yok' döner. Doküman eklerseniz bu komutu tekrar çalıştırın.")
     print(f"{len(parcalar)} parça indekslendi (chunk={args.chunk}, ortusme={args.ortusme}, "
           f"model={ayar('EMBED_MODEL')}) -> {INDEKS_KLASORU.relative_to(PROJE_KOKU)}/")
     for dosya, sayi in Counter(p["dosya"] for p in parcalar).items():
