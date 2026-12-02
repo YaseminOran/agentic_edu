@@ -538,6 +538,10 @@ bu cevapları doğru yere yazacaksınız.
 İyi bir problemin üç işareti: talepler **tekrar ediyor**, elinizde **kural/prosedür** var, **"insana gider"** durumları net.
 Fikirler: iç IT destek, İK izin ve bordro soruları, satın alma talepleri, şube operasyon soruları, kredi ön kontrolü, KYC belge kontrolü.
 
+> **Tek ↔ çok ajan karşılaştırması yapmak istiyorsanız** 2. soruya en az **iki konu** yazın ve test setine iki konuyu
+> birden soran **bir satır** ekleyin (Adım 9). Tek konulu bir alanda iki mod aynı işi yapar; sadece maliyet farklı çıkar.
+> Bu zorunlu değil; ama sunumda "tek mi çok mu?" sorusuna ölçümle cevap vermenin tek yolu bu.
+
 ✍️ **Not alın:** Yedi cevabı bir kâğıda ya da bir not dosyasına yazın. Sunumda da kullanacaksınız.
 
 ---
@@ -594,11 +598,16 @@ mv final/benim_alanim/veri/arac_1.json final/benim_alanim/veri/izin_bakiyesi.jso
 - Zayıf açıklama: `"İzin işleri."` → talepler yanlış konuya ya da `diger`'e gider.
   İyi açıklama: `"Yıllık izin bakiyesi, izin talebi ve onay durumu. Maaş ve bordro soruları buraya girmez."`
 
-✅ **Kontrol** (model çağırmaz, 2 saniye):
+✅ **Kontrol: klasörünüzü denetleyin** (model çağırmaz, 2 saniye). Bu komutu her adımdan sonra tekrar çalıştırabilirsiniz:
 ```bash
-ALAN=final/benim_alanim/alan.yaml python -c "import sys; sys.path.insert(0,'src'); from asistan.alan import ALAN; print('alan.yaml tamam, konular:', list(ALAN['kategoriler']))"
+python final/alan_kontrol.py final/benim_alanim/alan.yaml
 ```
-Görmelisiniz: `alan.yaml tamam, konular: [...]`. Hata alırsanız bu Lab'ın sonundaki hata tablosuna bakın.
+Betik bütün dosyalara bakar ve sorunları Türkçe, dosya ve satır adıyla yazar:
+- ❌ **sorun:** düzeltmeden çalışmaz (ör. `test_seti.csv satır 3 (A02): beklenen_kategori 'izni' tanımlı değil`).
+- ⚠️ **uyarı:** çalışır ama sonuç zayıf olabilir (ör. açıklama çok kısa).
+
+Şu an henüz doldurmadığınız dosyalar için `doldurulmamış <...> yer var` demesi normal; sıradaki adımlarda azalacak.
+Bu adımın sonunda `alan.yaml` için hiçbir ❌ kalmamalı.
 
 ---
 
@@ -652,10 +661,7 @@ Bu konu IT destek asistanının kapsamı dışında. Cihaz, şifre, VPN ve yetki
 - kesinlikle çözülür
 ```
 
-✅ **Kontrol** (Adım 6 ve 7 birlikte, model çağırmaz):
-```bash
-ALAN=final/benim_alanim/alan.yaml python -c "import sys; sys.path.insert(0,'src'); from asistan import sablonlar as s; [s.hazir_cumle(a) for a in ('temsilci','netlestir','reddet','kapsam_disi')]; print('kurallar.md tamam'); print('uslup.md tamam, yasak ifadeler:', s.yasak_ifadeler())"
-```
+✅ **Kontrol:** `python final/alan_kontrol.py final/benim_alanim/alan.yaml` → `kurallar.md` ve `uslup.md` için ❌ kalmamalı.
 
 ---
 
@@ -678,7 +684,9 @@ guncelleme_tarihi: 2026-11-30
 ## Hesap kilitlendiyse
 - 5 hatalı girişten sonra hesap 30 dakika kilitli kalır ve sonra kendiliğinden açılır.
 ```
-Doküman yazmayacaksanız şablondaki örnek dosyayı silin ve test setinde `beklenen_kaynak` kolonunu boş bırakın.
+**Doküman yazmayacaksanız** şablondaki örnek dosyayı silin ve test setinde `beklenen_kaynak` kolonunu boş bırakın.
+Asistan yine çalışır: sadece araç verisiyle yanıtlar. İndeks komutu (Adım 10) o zaman
+`Prosedür dokümanı yok ...: indeks boş kuruldu` der; bu bir hata değil.
 
 ---
 
@@ -720,12 +728,18 @@ I07,"Laptopumun ekranı kırıldı, değiştirilmesi gerekiyor.",P0002,donanim,,
 1. **Yanıtlanan** bir talep (`yanitla`).
 2. **Reddedilen** ya da **kapsam dışı** bir talep (`reddet` / `kapsam_disi`).
 3. **İnsana giden** bir talep (`temsilciye_aktar`). *"Riskli olanı kaçırıyor muyuz?"* sorusunu bu satır ölçer.
+4. *(Tek ↔ çok karşılaştırması için)* **İki konulu** bir talep: `beklenen_kategori` ana konu, `ikinci_konu` öteki konu.
+   Örnekte: `I08,"Laptopum çok yavaşladı, bir de VPN'e bağlanamıyorum.",P0003,donanim,erisim,yanitla,...`
+
+✅ **Kontrol:** `python final/alan_kontrol.py final/benim_alanim/alan.yaml` → hiç ❌ kalmamalı; sonunda
+`✅ Dosyalar tamam` yazmalı.
 
 ---
 
 ### Adım 10 · Çalıştırın ve ölçün (5 dk)
 **Komut (Terminal 3):**
 ```bash
+python final/alan_kontrol.py final/benim_alanim/alan.yaml  # önce son bir kontrol: ✅ Dosyalar tamam
 export ALAN=final/benim_alanim/alan.yaml
 PYTHONPATH=src python -m asistan.rag.indeksle             # prosedür yazmadıysanız da çalıştırın
 python eval/calistir.py --set alan --model bulut           # tek ajan
@@ -753,15 +767,16 @@ Bir satır ✗ çıktıysa üç olasılık var; hangisi olduğunu bulun:
 ---
 
 ### Bitti mi? Kontrol listesi
-- [ ] Klasörde hiç `<` `>` kalmadı (VS Code'da klasöre sağ tık → *Find in Folder* → `<` arayın)
-- [ ] Adım 4 ve Adım 7'deki kontrol komutları "tamam" dedi
-- [ ] Konu adları `alan.yaml`, `prosedurler/` klasörü ve `test_seti.csv`'de aynı
+- [ ] `python final/alan_kontrol.py final/<klasör>/alan.yaml` → `✅ Dosyalar tamam`
 - [ ] Test setinde en az 3 satır var; biri insana gidiyor
+- [ ] (Tek ↔ çok yorumu yapacaksanız) en az 2 konu ve 1 iki konulu test satırı
 - [ ] Hiç gerçek veri yok
 - [ ] Ölçüm tablosu `SUNUM.md`'ye taşındı (ya da "ölçülmedi" yazıldı)
 - [ ] Terminallerde `unset ALAN` yapıldı
 
 ### Lab 3'te hata alırsanız
+**Önce** `python final/alan_kontrol.py final/<klasör>/alan.yaml` çalıştırın: hataların çoğunu dosya ve satır adıyla söyler.
+Komutlar çalışırken başka bir hata alırsanız:
 
 | Gördüğünüz | Neden | Yapın |
 |---|---|---|

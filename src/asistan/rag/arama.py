@@ -26,14 +26,18 @@ _onbellek: dict = {}  # indeks her aramada diskten okunmasın
 def indeksi_yukle() -> tuple[faiss.Index, list[dict]]:
     """FAISS indeksini ve parça listesini yükler (ilk çağrıda diskten, sonra bellekten)."""
     if not _onbellek:
-        if not INDEKS_DOSYASI.exists() or not PARCA_DOSYASI.exists():
-            raise IndeksYok("Prosedür indeksi yok -> PYTHONPATH=src python -m asistan.rag.indeksle")
+        yok = IndeksYok("Prosedür indeksi yok -> PYTHONPATH=src python -m asistan.rag.indeksle")
+        if not PARCA_DOSYASI.exists():
+            raise yok
         bilgi = json.loads(PARCA_DOSYASI.read_text(encoding="utf-8"))
         if bilgi["embed_model"] != ayar("EMBED_MODEL"):
             # Farklı modellerin vektörleri karşılaştırılamaz: sorgu bge-m3, indeks başka model olamaz
             raise IndeksYok(f"İndeks {bilgi['embed_model']} ile kurulmuş, .env'de EMBED_MODEL={ayar('EMBED_MODEL')}. "
                             "Yeniden kurun: python -m asistan.rag.indeksle")
-        _onbellek["indeks"] = faiss.read_index(str(INDEKS_DOSYASI))
+        if bilgi["parcalar"] and not INDEKS_DOSYASI.exists():
+            raise yok
+        # Parça yoksa (prosedürü olmayan bir final projesi alanı, Hafta 5) vektör dosyası da yoktur
+        _onbellek["indeks"] = faiss.read_index(str(INDEKS_DOSYASI)) if bilgi["parcalar"] else None
         _onbellek["parcalar"] = bilgi["parcalar"]
     return _onbellek["indeks"], _onbellek["parcalar"]
 
@@ -45,7 +49,9 @@ def ara(sorgu: str, kategoriler: list[str], k: int = K) -> list[dict]:
     Filtreler: sadece ajanın kategorisindeki ve müşteriye açık (gizlilik=musteri) parçalar.
     Veri küçük (~50 parça) olduğu için tüm parçaları skorlayıp filtreyi sonra uyguluyoruz."""
     indeks, parcalar = indeksi_yukle()
-    vektor = np.array([embedding_getir().embed_query(sorgu)], dtype="float32")
+    if not parcalar:  # alanda hiç prosedür yok: aranacak bir şey yok
+        return []
+    vektor =np.array([embedding_getir().embed_query(sorgu)], dtype="float32")
     faiss.normalize_L2(vektor)
     skorlar, sira_nolari = indeks.search(vektor, indeks.ntotal)  # tümü, benzerliğe göre sıralı
 

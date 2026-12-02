@@ -24,15 +24,19 @@ iz, tek ajan / çok ajan akışı. Kurum adı istemlere `{kurum}` / `{kurum_in}`
 ```bash
 cp -r final/sablon final/benim_alanim          # 1. şablonu kopyalayın
 # 2. final/benim_alanim/ içindeki <...> yerlerini doldurun (aşağıdaki kontrol listesine bakın)
-export ALAN=final/benim_alanim/alan.yaml       # 3. iskeleti bu alana çevirin (Windows: set ALAN=...)
-PYTHONPATH=src python -m asistan.rag.indeksle  # 4. prosedür indeksi (alanın kendi klasörüne kurulur)
-python eval/calistir.py --set alan             # 5. ölçün (tek ajan)
-python eval/calistir.py --set alan --mod cok   # 6. çok ajan
-streamlit run app.py                           # 7. arayüzde deneyin (müşteri no yerine K0001 gibi kullanıcı no)
+python final/alan_kontrol.py final/benim_alanim/alan.yaml   # 3. dosyaları denetleyin (model çağırmaz)
+export ALAN=final/benim_alanim/alan.yaml       # 4. iskeleti bu alana çevirin (Windows: set ALAN=...)
+PYTHONPATH=src python -m asistan.rag.indeksle  # 5. prosedür indeksi (alanın kendi klasörüne; doküman yoksa boş kurulur)
+python eval/calistir.py --set alan             # 6. ölçün (tek ajan)
+python eval/calistir.py --set alan --mod cok   # 7. çok ajan
+streamlit run app.py                           # 8. arayüzde deneyin (müşteri no yerine K0001 gibi kullanıcı no)
 unset ALAN                                     # bankaya dönmek için
 ```
 
 En az hedef (zorunlu olan): `alan.yaml` + 3 test satırı. Prosedür ve araç eklemek iyi olur, şart değil.
+Tek ↔ çok ajan karşılaştırması anlamlı olsun istiyorsanız en az **2 kategori** ve iki kategoriyi birden soran
+**1 test satırı** (`ikinci_konu` dolu) gerekir; tek kategoride iki mod aynı işi yapar, sadece maliyet farklı çıkar.
+Adım adım anlatım: `haftalar/hafta-5/GOREVLER.md`, Görev 3.
 
 ## 3. Kontrol listesi
 
@@ -44,6 +48,7 @@ En az hedef (zorunlu olan): `alan.yaml` + 3 test satırı. Prosedür ve araç ek
 - [ ] Prosedür dosyasının başında `kategori`, `baslik`, `gizlilik` (`musteri` = kullanıcıya açık, `ic` = sadece çalışana), `guncelleme_tarihi` var; kategori klasör adıyla aynı.
 - [ ] `kurallar.md`'de dört hazır cümle var: `temsilci`, `netlestir`, `reddet`, `kapsam_disi`.
 - [ ] Test setinde en az bir "insana gitmeli" satırı var (riskli olanı kaçırıyor muyuz?).
+- [ ] `python final/alan_kontrol.py final/<klasör>/alan.yaml` → `✅ Dosyalar tamam`.
 
 ## 4. Sınırlar (bu şablonun ilk sürümü)
 
